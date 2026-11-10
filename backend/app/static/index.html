@@ -286,86 +286,88 @@
             
             <!-- Sleek Sticky Formatting Toolbar -->
             <div class="editor-toolbar" id="editor-toolbar">
-              <div class="toolbar-group">
-                <button class="tool-btn" onclick="app.editorUndo()" title="Desfazer (Ctrl+Z)">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
-                </button>
-                <button class="tool-btn" onclick="app.editorRedo()" title="Refazer (Ctrl+Y)">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
-                </button>
-              </div>
+              <div class="editor-formatting-tools" id="editor-formatting-tools">
+                <div class="toolbar-group">
+                  <button class="tool-btn" onclick="app.editorUndo()" title="Desfazer (Ctrl+Z)">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                  </button>
+                  <button class="tool-btn" onclick="app.editorRedo()" title="Refazer (Ctrl+Y)">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+                  </button>
+                </div>
 
-              <div class="tool-divider"></div>
+                <div class="tool-divider"></div>
 
-              <div class="toolbar-group">
-                <button class="tool-btn" id="tb-bold" onclick="app.editorToggleBold()" title="Negrito (Ctrl+B)">
-                  <span style="font-weight:700;">B</span>
-                </button>
-                <button class="tool-btn" id="tb-italic" onclick="app.editorToggleItalic()" title="Itálico (Ctrl+I)">
-                  <span style="font-style:italic;">I</span>
-                </button>
-                <button class="tool-btn" id="tb-strike" onclick="app.editorToggleStrike()" title="Tachado">
-                  <span style="text-decoration:line-through;">S</span>
-                </button>
-              </div>
+                <div class="toolbar-group">
+                  <button class="tool-btn" id="tb-bold" onclick="app.editorToggleBold()" title="Negrito (Ctrl+B)">
+                    <span style="font-weight:700;">B</span>
+                  </button>
+                  <button class="tool-btn" id="tb-italic" onclick="app.editorToggleItalic()" title="Itálico (Ctrl+I)">
+                    <span style="font-style:italic;">I</span>
+                  </button>
+                  <button class="tool-btn" id="tb-strike" onclick="app.editorToggleStrike()" title="Tachado">
+                    <span style="text-decoration:line-through;">S</span>
+                  </button>
+                </div>
 
-              <div class="tool-divider"></div>
+                <div class="tool-divider"></div>
 
-              <div class="toolbar-group">
-                <button class="tool-btn" id="tb-h1" onclick="app.editorToggleHeading(1)" title="Título Grande H1">
-                  <span style="font-weight:700; font-size:0.8rem;">H1</span>
-                </button>
-                <button class="tool-btn" id="tb-h2" onclick="app.editorToggleHeading(2)" title="Título Médio H2">
-                  <span style="font-weight:700; font-size:0.8rem;">H2</span>
-                </button>
-                <button class="tool-btn" id="tb-h3" onclick="app.editorToggleHeading(3)" title="Título Pequeno H3">
-                  <span style="font-weight:700; font-size:0.8rem;">H3</span>
-                </button>
-              </div>
+                <div class="toolbar-group">
+                  <button class="tool-btn" id="tb-h1" onclick="app.editorToggleHeading(1)" title="Título Grande H1">
+                    <span style="font-weight:700; font-size:0.8rem;">H1</span>
+                  </button>
+                  <button class="tool-btn" id="tb-h2" onclick="app.editorToggleHeading(2)" title="Título Médio H2">
+                    <span style="font-weight:700; font-size:0.8rem;">H2</span>
+                  </button>
+                  <button class="tool-btn" id="tb-h3" onclick="app.editorToggleHeading(3)" title="Título Pequeno H3">
+                    <span style="font-weight:700; font-size:0.8rem;">H3</span>
+                  </button>
+                </div>
 
-              <div class="tool-divider"></div>
+                <div class="tool-divider"></div>
 
-              <div class="toolbar-group">
-                <button class="tool-btn" id="tb-bullet" onclick="app.editorToggleBulletList()" title="Lista com Marcadores">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                </button>
-                <button class="tool-btn" id="tb-ordered" onclick="app.editorToggleOrderedList()" title="Lista Numerada">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/></svg>
-                </button>
-                <button class="tool-btn" id="tb-blockquote" onclick="app.editorToggleBlockquote()" title="Callout / Citação em Destaque">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/></svg>
-                </button>
-                <button class="tool-btn" id="tb-codeblock" onclick="app.editorToggleCodeBlock()" title="Bloco de Código">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-                </button>
-              </div>
+                <div class="toolbar-group">
+                  <button class="tool-btn" id="tb-bullet" onclick="app.editorToggleBulletList()" title="Lista com Marcadores">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                  </button>
+                  <button class="tool-btn" id="tb-ordered" onclick="app.editorToggleOrderedList()" title="Lista Numerada">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/></svg>
+                  </button>
+                  <button class="tool-btn" id="tb-blockquote" onclick="app.editorToggleBlockquote()" title="Callout / Citação em Destaque">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/></svg>
+                  </button>
+                  <button class="tool-btn" id="tb-codeblock" onclick="app.editorToggleCodeBlock()" title="Bloco de Código">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  </button>
+                </div>
 
-              <div class="tool-divider"></div>
+                <div class="tool-divider"></div>
 
-              <!-- Media & Table Dropdown -->
-              <div class="toolbar-group">
-                <button class="tool-btn" onclick="app.editorInsertImage()" title="Inserir Imagem Corporativa">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                  <span style="margin-left: 4px;">Imagem</span>
-                </button>
-
-                <div class="tool-dropdown-wrapper">
-                  <button class="tool-btn" id="tb-table-btn" onclick="app.toggleTableMenu(event)" title="Opções de Tabela">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
-                    <span style="margin-left: 4px;">Tabela</span>
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left: 3px;"><polyline points="6 9 12 15 18 9"/></svg>
+                <!-- Media & Table Dropdown -->
+                <div class="toolbar-group">
+                  <button class="tool-btn" onclick="app.editorInsertImage()" title="Inserir Imagem Corporativa">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    <span style="margin-left: 4px;">Imagem</span>
                   </button>
 
-                  <div class="tool-dropdown-menu" id="tool-table-menu" style="display: none;">
-                    <div class="tool-menu-label">Tabela Corporativa</div>
-                    <button class="tool-menu-item" onclick="app.editorInsertTable()">+ Inserir Nova Tabela (3x3)</button>
-                    <div class="tool-menu-sep"></div>
-                    <button class="tool-menu-item" onclick="app.editorAddRow()">+ Inserir Linha Abaixo</button>
-                    <button class="tool-menu-item" onclick="app.editorDeleteRow()">- Excluir Linha Atual</button>
-                    <button class="tool-menu-item" onclick="app.editorAddColumn()">+ Inserir Coluna à Direita</button>
-                    <button class="tool-menu-item" onclick="app.editorDeleteColumn()">- Excluir Coluna Atual</button>
-                    <div class="tool-menu-sep"></div>
-                    <button class="tool-menu-item danger" onclick="app.editorDeleteTable()">✕ Excluir Tabela Inteira</button>
+                  <div class="tool-dropdown-wrapper">
+                    <button class="tool-btn" id="tb-table-btn" onclick="app.toggleTableMenu(event)" title="Opções de Tabela">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                      <span style="margin-left: 4px;">Tabela</span>
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left: 3px;"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+
+                    <div class="tool-dropdown-menu" id="tool-table-menu" style="display: none;">
+                      <div class="tool-menu-label">Tabela Corporativa</div>
+                      <button class="tool-menu-item" onclick="app.editorInsertTable()">+ Inserir Nova Tabela (3x3)</button>
+                      <div class="tool-menu-sep"></div>
+                      <button class="tool-menu-item" onclick="app.editorAddRow()">+ Inserir Linha Abaixo</button>
+                      <button class="tool-menu-item" onclick="app.editorDeleteRow()">- Excluir Linha Atual</button>
+                      <button class="tool-menu-item" onclick="app.editorAddColumn()">+ Inserir Coluna à Direita</button>
+                      <button class="tool-menu-item" onclick="app.editorDeleteColumn()">- Excluir Coluna Atual</button>
+                      <div class="tool-menu-sep"></div>
+                      <button class="tool-menu-item danger" onclick="app.editorDeleteTable()">✕ Excluir Tabela Inteira</button>
+                    </div>
                   </div>
                 </div>
               </div>

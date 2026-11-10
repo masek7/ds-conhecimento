@@ -1819,12 +1819,17 @@ class AppState {
     const markdownPane = document.getElementById("editor-markdown-pane");
     const splitPane = document.getElementById("editor-split-pane");
     const toolbar = document.getElementById("editor-toolbar");
+    const formattingTools = document.getElementById("editor-formatting-tools");
+
+    // A barra do editor permanece sempre visível para permitir alternar entre os modos
+    if (toolbar) toolbar.style.display = "flex";
 
     if (mode === "wysiwyg") {
+      this.syncEditorMarkdown();
       wysiwygPane.style.display = "block";
       markdownPane.style.display = "none";
       splitPane.style.display = "none";
-      toolbar.style.display = "flex";
+      if (formattingTools) formattingTools.style.visibility = "visible";
       if (this.tiptapEditor) {
         this.tiptapEditor.commands.setContent(this.editorMarkdownContent);
       } else {
@@ -1835,14 +1840,14 @@ class AppState {
       wysiwygPane.style.display = "none";
       markdownPane.style.display = "block";
       splitPane.style.display = "none";
-      toolbar.style.display = "none";
+      if (formattingTools) formattingTools.style.visibility = "hidden";
       document.getElementById("raw-markdown-input").value = this.editorMarkdownContent;
     } else if (mode === "split") {
       this.syncEditorMarkdown();
       wysiwygPane.style.display = "none";
       markdownPane.style.display = "block";
       splitPane.style.display = "block";
-      toolbar.style.display = "none";
+      if (formattingTools) formattingTools.style.visibility = "hidden";
       document.getElementById("raw-markdown-input").value = this.editorMarkdownContent;
       document.getElementById("split-preview-content").innerHTML = MarkdownConverter.toHtml(this.editorMarkdownContent);
     }

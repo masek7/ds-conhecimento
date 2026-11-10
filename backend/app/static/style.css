@@ -1717,12 +1717,15 @@ body {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 15, 15, 0.35);
+  background: rgba(15, 15, 15, 0.45);
   backdrop-filter: blur(2px);
-  z-index: 99;
+  z-index: 1200;
   display: none;
   align-items: center;
   justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  overflow-y: auto;
 }
 
 .modal-overlay.open {
@@ -1734,15 +1737,17 @@ body {
   border-radius: 12px;
   width: 90%;
   max-width: 580px;
-  max-height: 90vh;
+  max-height: calc(100vh - 40px);
   display: flex;
   flex-direction: column;
   box-shadow: 0 20px 45px -15px rgba(15, 23, 42, 0.22);
   border: 1px solid var(--brand-border);
-  overflow: visible;
+  overflow: hidden;
+  margin: auto;
 }
 
 .modal-header {
+  flex-shrink: 0;
   padding: 16px 20px;
   border-bottom: 1px solid var(--brand-border);
   display: flex;
@@ -1758,11 +1763,14 @@ body {
 }
 
 .modal-body {
+  flex: 1 1 auto;
   padding: 20px;
-  overflow-y: visible;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .modal-footer {
+  flex-shrink: 0;
   padding: 14px 20px;
   background: var(--brand-surface-subtle);
   border-top: 1px solid var(--brand-border);
@@ -3121,5 +3129,60 @@ mark {
   text-align: right;
   margin-top: 4px;
 }
+
+/* ==========================================================================
+   RESPONSIVIDADE: TELAS DE NOTEBOOK & DISPLAYS COMPACTOS (< 820px ALTURA)
+   ========================================================================== */
+@media (max-height: 820px) {
+  .modal-box {
+    max-height: calc(100vh - 24px) !important;
+  }
+  .modal-header {
+    padding: 12px 18px !important;
+  }
+  .modal-body {
+    padding: 14px 18px !important;
+    gap: 10px !important;
+  }
+  .modal-footer {
+    padding: 10px 18px !important;
+  }
+  .admin-depts-picker {
+    max-height: 105px !important;
+    padding: 8px !important;
+    gap: 6px !important;
+  }
+  .editor-sheet .wysiwyg-content,
+  .editor-sheet .raw-textarea {
+    min-height: 460px !important;
+    padding: 28px 36px !important;
+  }
+  .modal-admin-box {
+    max-height: calc(100vh - 20px) !important;
+    height: 94vh !important;
+  }
+  .admin-tab-pane {
+    padding: 12px 18px !important;
+    gap: 12px !important;
+  }
+}
+
+@media (max-width: 1024px) {
+  .editor-toolbar {
+    padding: 6px 14px !important;
+    gap: 4px !important;
+  }
+  .toolbar-right-modes {
+    margin-left: auto;
+  }
+  .editor-sheet {
+    max-width: 95% !important;
+  }
+  .editor-sheet .wysiwyg-content,
+  .editor-sheet .raw-textarea {
+    padding: 24px 28px !important;
+  }
+}
+
 
 
