@@ -1,6 +1,6 @@
 # DS Conhecimento — Sistema Integrado de Manuais & Procedimentos Corporativos
 
-> **Plataforma interna, autônoma e auto-hospedada (self-hosted)** para centralização, governança, edição visual, ciclo editorial, exportação institucional e consulta de manuais e POPs (Procedimentos Operacionais Padrão) da **Di Santinni S/A**.
+> **Plataforma interna, autônoma e auto-hospedada (self-hosted)** para centralização, governança, edição visual, ciclo editorial, exportação institucional e consulta de manuais e POPs (Procedimentos Operacionais Padrão).
 
 ---
 
