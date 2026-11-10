@@ -2383,6 +2383,7 @@ class AppState {
   closeAdminGovernance() {
     const modal = document.getElementById("modal-admin-governance");
     if (modal) modal.classList.remove("open");
+    ModernSelect.closeAll();
   }
 
   openAuditModal() {
@@ -2400,6 +2401,8 @@ class AppState {
     const btnUsers = document.getElementById("tab-nav-users");
     const btnAudit = document.getElementById("tab-nav-audit");
 
+    ModernSelect.closeAll();
+
     if (tab === "users") {
       if (tabUsers) tabUsers.style.display = "flex";
       if (tabAudit) tabAudit.style.display = "none";
@@ -2411,6 +2414,7 @@ class AppState {
       if (tabAudit) tabAudit.style.display = "flex";
       if (btnUsers) btnUsers.classList.remove("active");
       if (btnAudit) btnAudit.classList.add("active");
+      ModernSelect.sync("admin-audit-action");
       this.loadAdminAudit();
     }
   }
@@ -2644,11 +2648,14 @@ class AppState {
     }
 
     modal.classList.add("open");
+    ModernSelect.sync("admin-form-global-role");
+    ModernSelect.sync("admin-form-dept-role");
   }
 
   closeAdminUserModal() {
     const modal = document.getElementById("modal-admin-user-form");
     if (modal) modal.classList.remove("open");
+    ModernSelect.closeAll();
   }
 
   onAdminCheckboxChange() {
@@ -2660,6 +2667,7 @@ class AppState {
       } else if (globalRoleSel.value === "administrador") {
         globalRoleSel.value = "editor";
       }
+      ModernSelect.sync("admin-form-global-role");
     }
   }
 

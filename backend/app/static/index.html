@@ -676,16 +676,18 @@
       <!-- TAB 2: TRILHA DE AUDITORIA -->
       <div class="admin-tab-pane" id="admin-tab-audit" style="display: none;">
         <div class="admin-pane-toolbar" style="gap: 10px; flex-wrap: wrap;">
-          <select id="admin-audit-action" class="change-summary-input" style="max-width: 220px;" onchange="app.loadAdminAudit()">
-            <option value="">Todas as Ações</option>
-            <option value="auth.login">auth.login</option>
-            <option value="document.publish">document.publish</option>
-            <option value="document.draft_saved">document.draft_saved</option>
-            <option value="admin.create_user">admin.create_user</option>
-            <option value="admin.update_user">admin.update_user</option>
-            <option value="admin.toggle_status">admin.toggle_status</option>
-            <option value="import.docx_legacy">import.docx_legacy</option>
-          </select>
+          <div style="min-width: 220px; max-width: 260px;">
+            <select id="admin-audit-action" class="change-summary-input" onchange="app.loadAdminAudit()">
+              <option value="">Todas as Ações</option>
+              <option value="auth.login">auth.login (Login)</option>
+              <option value="document.publish">document.publish (Publicação)</option>
+              <option value="document.draft_saved">document.draft_saved (Rascunho)</option>
+              <option value="admin.create_user">admin.create_user (Novo Usuário)</option>
+              <option value="admin.update_user">admin.update_user (Edição Usuário)</option>
+              <option value="admin.toggle_status">admin.toggle_status (Status Usuário)</option>
+              <option value="import.docx_legacy">import.docx_legacy (Importação)</option>
+            </select>
+          </div>
 
           <div style="position: relative; flex: 1; min-width: 200px;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="15" height="15" style="position: absolute; left: 12px; top: 11px; color: var(--text-muted); pointer-events: none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
