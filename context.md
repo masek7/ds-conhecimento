@@ -3,7 +3,7 @@
 > Documento de contexto para uso por outros agentes de IA durante análise, planejamento e implementação do projeto.
 >
 > **Idioma padrão:** português do Brasil.  
-> **Status:** MVP funcional completo, testado (TDD com 30/30 testes aprovados) e containerizado com Docker. Opções A (Autenticação/Login), D (Navegação/Editor/Workflow), C (Exportação PDF) e B (Docker) implementadas com sucesso. Próximo passo: refinamentos visuais adicionais e homologação com usuários-chave.
+> **Status:** MVP funcional completo, testado (TDD com 39/39 testes aprovados) e containerizado com Docker. Fases 1 a 5 concluídas: Autenticação/RBAC, Navegação/Editor/Workflow, Exportação PDF, Docker e Busca Global Full-Text / Spotlight Command Palette.
 
 ## 1. Visão geral
 

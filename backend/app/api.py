@@ -19,6 +19,7 @@ from app.modules.importer.service import (
     STORAGE_TEMP_DIR, STORAGE_ORIGINALS_DIR, STORAGE_MEDIA_DIR
 )
 from app.modules.export.pdf_service import generate_document_pdf
+from app.modules.search.service import search_documents
 
 api_router = APIRouter(prefix="/api")
 
@@ -420,7 +421,31 @@ def list_categories(dept_slug: Optional[str] = None, db: Session = Depends(get_d
         "department_name": c.department.name if c.department else "Global"
     } for c in cats]
 
-# 3. Documentos
+# 3. Busca Global e Filtragem Avançada (Fase 5)
+@api_router.get("/search")
+def global_search(
+    q: Optional[str] = Query(default="", description="Termo de pesquisa"),
+    dept: Optional[str] = Query(default=None, description="Slug do departamento"),
+    cat: Optional[str] = Query(default=None, description="Slug da categoria"),
+    tag: Optional[str] = Query(default=None, description="Nome da tag"),
+    status: Optional[str] = Query(default=None, description="Status do documento"),
+    limit: int = Query(default=20, ge=1, le=50, description="Limite de resultados"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Busca textual global ponderada por relevância e protegida por RBAC."""
+    return search_documents(
+        query_str=q,
+        dept_slug=dept,
+        cat_slug=cat,
+        tag_name=tag,
+        status=status,
+        user=user,
+        db=db,
+        limit=limit
+    )
+
+# 4. Documentos
 @api_router.get("/documents")
 def list_documents(
     dept: Optional[str] = None,

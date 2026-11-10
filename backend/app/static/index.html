@@ -88,9 +88,9 @@
 
       <!-- Quick Actions (Slite Search & New Doc) -->
       <div class="sidebar-quick-actions">
-        <div class="sidebar-search-box">
+        <div class="sidebar-search-box" onclick="app.openSpotlight()" title="Atalho: Ctrl+K ou /">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="text" id="global-search" placeholder="Buscar manuais... (Ctrl+K)" oninput="app.handleSearch(this.value)">
+          <input type="text" id="global-search" placeholder="Buscar manuais... (Ctrl+K)" onfocus="app.openSpotlight()" readonly>
         </div>
         <button class="slite-btn-new-doc" onclick="app.openNewDocModal()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -620,6 +620,49 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost btn-sm" onclick="app.closeAuditModal()">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       SPOTLIGHT COMMAND PALETTE & BUSCA GLOBAL (FASE 5)
+       ====================================================================== -->
+  <div class="spotlight-overlay" id="spotlight-modal" onclick="app.closeSpotlightIfBackdrop(event)">
+    <div class="spotlight-box" onclick="event.stopPropagation()">
+      <div class="spotlight-header">
+        <svg class="spotlight-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input 
+          type="text" 
+          id="spotlight-input" 
+          class="spotlight-input" 
+          placeholder="Pesquisar em todo o acervo (título, código, tags ou conteúdo)..." 
+          autocomplete="off"
+          oninput="app.onSpotlightInput(this.value)"
+          onkeydown="app.onSpotlightKeyDown(event)"
+        />
+        <div class="spotlight-kbd-badge">ESC</div>
+      </div>
+
+      <div class="spotlight-filters-bar" id="spotlight-filters-bar">
+        <span class="spotlight-filter-pill active" data-dept="" onclick="app.setSpotlightDept('', this)">Todos os Departamentos</span>
+      </div>
+
+      <div class="spotlight-body" id="spotlight-results-container">
+        <div class="spotlight-empty">
+          <p>Digite para buscar em todos os manuais, POPs e procedimentos corporativos.</p>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Dica: use <kbd>↑</kbd> <kbd>↓</kbd> para navegar e <kbd>Enter</kbd> para abrir</span>
+        </div>
+      </div>
+
+      <div class="spotlight-footer">
+        <div class="spotlight-footer-tip">
+          <span><kbd>↑</kbd><kbd>↓</kbd> Navegar</span>
+          <span><kbd>↵</kbd> Abrir</span>
+          <span><kbd>ESC</kbd> Fechar</span>
+        </div>
+        <div id="spotlight-count" class="spotlight-count-text">Pronto para buscar</div>
       </div>
     </div>
   </div>

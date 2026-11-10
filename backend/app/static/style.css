@@ -2587,3 +2587,230 @@ body {
   background: #FEE2E2;
 }
 
+/* ==========================================================================
+   DS Conhecimento — Spotlight Command Palette & Busca Global (Fase 5)
+   ========================================================================== */
+.spotlight-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(4px);
+  z-index: 9999;
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 60px 16px 24px;
+  animation: fadeIn 0.15s ease-out;
+}
+
+.spotlight-overlay.open {
+  display: flex;
+}
+
+.spotlight-box {
+  background: #ffffff;
+  width: 100%;
+  max-width: 680px;
+  border-radius: 12px;
+  border: 1px solid var(--brand-slate-light);
+  box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.spotlight-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+  background: #ffffff;
+}
+
+.spotlight-icon {
+  color: var(--brand-slate-medium);
+  flex-shrink: 0;
+}
+
+.spotlight-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-family: var(--font-sans);
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--brand-black);
+  background: transparent;
+}
+
+.spotlight-input::placeholder {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+}
+
+.spotlight-kbd-badge {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+
+.spotlight-filters-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border-color);
+  overflow-x: auto;
+}
+
+.spotlight-filter-pill {
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: #ffffff;
+  color: var(--brand-slate-dark);
+  white-space: nowrap;
+  transition: all 0.12s;
+  user-select: none;
+}
+
+.spotlight-filter-pill:hover {
+  background: var(--brand-gray-light);
+  border-color: var(--brand-slate-medium);
+}
+
+.spotlight-filter-pill.active {
+  background: var(--brand-black);
+  color: #ffffff;
+  border-color: var(--brand-black);
+}
+
+.spotlight-body {
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 8px 12px;
+}
+
+.spotlight-empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.spotlight-empty p {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.spotlight-item {
+  padding: 12px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: background 0.1s ease;
+  border: 1px solid transparent;
+  margin-bottom: 4px;
+}
+
+.spotlight-item:hover, .spotlight-item.active {
+  background: var(--brand-gray-light);
+  border-color: var(--border-color);
+}
+
+.spotlight-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.spotlight-item-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--brand-black);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spotlight-item-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spotlight-item-snippet {
+  font-size: 0.8rem;
+  color: var(--brand-slate-dark);
+  line-height: 1.45;
+  background: #ffffff;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border-left: 3px solid var(--brand-slate-medium);
+}
+
+.spotlight-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-top: 1px solid var(--border-color);
+  background: #F8FAFC;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.spotlight-footer-tip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.spotlight-footer-tip span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spotlight-footer-tip kbd {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.7rem;
+}
+
+mark {
+  background: #FEF08A;
+  color: #0F172A;
+  padding: 1px 3px;
+  border-radius: 2px;
+  font-weight: 600;
+}
+
+.search-snippet-preview {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: var(--bg-subtle);
+  border-left: 2px solid var(--brand-slate-medium);
+  border-radius: 4px;
+  font-size: 0.78rem;
+  color: var(--brand-slate-dark);
+  line-height: 1.4;
+}
+

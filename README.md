@@ -4,10 +4,16 @@
 
 ---
 
-## 📌 Status Atual do Projeto (Fase 4 Concluída)
+## 📌 Status Atual do Projeto (Fases 1 a 5 Concluídas)
 
-O projeto evoluiu do planejamento arquitetural para um **MVP corporativo completo, testado (TDD) e containerizado**:
+O projeto evoluiu com arquitetura sólida, cobertura completa de testes (TDD) e containerização:
 
+- ✅ **Fase 5 — Busca Global Full-Text & Spotlight Command Palette**:
+  - Motor de busca ponderado por relevância multi-campo (Código/Slug, Título, Tags, Descrição e Conteúdo Markdown).
+  - Extração contextual inteligente de snippets com realce de palavras-chave (`<mark>`).
+  - Paleta de comandos instantânea estilo **Spotlight / Linear** via atalho global (`Ctrl + K` ou `/`).
+  - Filtragem combinada departamental, por categorias, tags e status.
+  - Segurança rigorosa *Deny-by-default* no backend (usuários nunca visualizam snippets ou títulos não autorizados).
 - ✅ **Opção A — Autenticação Real & Governança de Acesso**:
   - Criptografia com algoritmo moderno **Argon2id** e tokens de sessão **JWT (HS256)**.
   - Suporte duplo de transporte: cabeçalho `Authorization: Bearer <token>` e cookie seguro `ds_auth_token` (`HttpOnly`, `SameSite=Lax`).
@@ -34,7 +40,7 @@ O projeto evoluiu do planejamento arquitetural para um **MVP corporativo complet
   - Dropdowns customizados modernos (`ModernSelect`) inspirados em Linear / Slite, substituindo selects nativos do navegador.
   - Ícones vetoriais SVG institucionais e tipografia padronizada (Inter).
 - ✅ **Qualidade Assegurada por TDD (Test-Driven Development)**:
-  - **30 testes de aceitação e regressão** com **100% de aprovação (30/30)** via `pytest`.
+  - **39 testes de aceitação e regressão** com **100% de aprovação (39/39)** via `pytest`.
 
 ---
 
@@ -145,6 +151,12 @@ Todos os fluxos críticos possuem testes de aceitação e critérios formais de 
    - Regras de precedência ADR-005 (Deny-by-default, allow explícito, papéis departamentais).
 6. `backend/tests/test_api_endpoints.py` (7 testes):
    - Integridade de listagem de departamentos, categorias, documentos e importação.
+7. `backend/tests/test_search_and_filtering.py` (9 testes):
+   - Busca exata por código de documento e por palavras-chave no título.
+   - Busca no conteúdo Markdown com extração de snippet e realce com `<mark>`.
+   - Busca por tags e ponderação de relevância (score).
+   - Isolamento estrito de segurança (Deny-by-default e controle de rascunhos para leitores).
+   - Filtros combinados e resiliência contra queries vazias ou caracteres especiais.
 
 ---
 

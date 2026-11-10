@@ -389,6 +389,12 @@ class AppState {
     this.navTree = [];
     this.expandedDepts = new Set();
     this.expandedCats = new Set();
+
+    // Estado da Busca Global e Spotlight (Fase 5)
+    this.spotlightSelectedIdx = 0;
+    this.spotlightDept = "";
+    this.spotlightResults = [];
+    this.searchDebounceTimer = null;
   }
 
   getAuthToken() {
@@ -976,14 +982,23 @@ class AppState {
   }
 
   async loadDocuments() {
-    let url = "/api/documents?";
-    if (this.selectedDeptSlug) url += `dept=${encodeURIComponent(this.selectedDeptSlug)}&`;
-    if (this.selectedCatSlug) url += `cat=${encodeURIComponent(this.selectedCatSlug)}&`;
-    if (this.selectedStatus) url += `status=${encodeURIComponent(this.selectedStatus)}&`;
-    if (this.searchQuery) url += `search=${encodeURIComponent(this.searchQuery)}&`;
-
-    const res = await this.apiFetch(url);
-    this.documents = await res.json();
+    let url;
+    if (this.searchQuery) {
+      url = `/api/search?q=${encodeURIComponent(this.searchQuery)}&`;
+      if (this.selectedDeptSlug) url += `dept=${encodeURIComponent(this.selectedDeptSlug)}&`;
+      if (this.selectedCatSlug) url += `cat=${encodeURIComponent(this.selectedCatSlug)}&`;
+      if (this.selectedStatus) url += `status=${encodeURIComponent(this.selectedStatus)}&`;
+      const res = await this.apiFetch(url);
+      const data = await res.json();
+      this.documents = data.results || [];
+    } else {
+      url = "/api/documents?";
+      if (this.selectedDeptSlug) url += `dept=${encodeURIComponent(this.selectedDeptSlug)}&`;
+      if (this.selectedCatSlug) url += `cat=${encodeURIComponent(this.selectedCatSlug)}&`;
+      if (this.selectedStatus) url += `status=${encodeURIComponent(this.selectedStatus)}&`;
+      const res = await this.apiFetch(url);
+      this.documents = await res.json();
+    }
     this.renderDocumentGrid();
   }
 
@@ -1083,6 +1098,7 @@ class AppState {
                   <div class="slite-doc-info">
                     <span class="slite-doc-title">${escapeHtml(doc.title)}</span>
                     <span class="slite-doc-desc">${escapeHtml(doc.description || "Procedimento operacional homologado")}</span>
+                    ${doc.snippet ? `<div class="search-snippet-preview">${doc.snippet}</div>` : ""}
                   </div>
                   <div style="display:flex; align-items:center; gap:8px;">
                     <span class="badge-status ${st.class}">${st.label}</span>
@@ -1211,6 +1227,166 @@ class AppState {
     this.searchQuery = val.trim();
     this.showCatalog();
     this.loadDocuments();
+  }
+
+  // ========================================================================
+  // SPOTLIGHT COMMAND PALETTE & BUSCA GLOBAL (FASE 5)
+  // ========================================================================
+  openSpotlight() {
+    const modal = document.getElementById("spotlight-modal");
+    if (!modal) return;
+    modal.classList.add("open");
+
+    // Preenche filtros rápidos de departamentos
+    const bar = document.getElementById("spotlight-filters-bar");
+    if (bar && this.departments && this.departments.length > 0) {
+      let pillsHtml = `<span class="spotlight-filter-pill ${!this.spotlightDept ? 'active' : ''}" onclick="app.setSpotlightDept('', this)">Todos os Departamentos</span>`;
+      this.departments.forEach(d => {
+        pillsHtml += `<span class="spotlight-filter-pill ${this.spotlightDept === d.slug ? 'active' : ''}" onclick="app.setSpotlightDept('${d.slug}', this)">${escapeHtml(d.name)}</span>`;
+      });
+      bar.innerHTML = pillsHtml;
+    }
+
+    const input = document.getElementById("spotlight-input");
+    if (input) {
+      input.value = this.searchQuery || "";
+      setTimeout(() => {
+        input.focus();
+        input.select();
+      }, 60);
+      if (input.value) {
+        this.executeSpotlightSearch(input.value);
+      }
+    }
+  }
+
+  closeSpotlight() {
+    const modal = document.getElementById("spotlight-modal");
+    if (modal) modal.classList.remove("open");
+  }
+
+  closeSpotlightIfBackdrop(e) {
+    if (e.target.id === "spotlight-modal") {
+      this.closeSpotlight();
+    }
+  }
+
+  setSpotlightDept(slug, el) {
+    this.spotlightDept = slug;
+    document.querySelectorAll(".spotlight-filter-pill").forEach(p => p.classList.remove("active"));
+    if (el) el.classList.add("active");
+    const input = document.getElementById("spotlight-input");
+    this.executeSpotlightSearch(input ? input.value : "");
+  }
+
+  onSpotlightInput(val) {
+    clearTimeout(this.searchDebounceTimer);
+    this.searchDebounceTimer = setTimeout(() => {
+      this.executeSpotlightSearch(val);
+    }, 200);
+  }
+
+  async executeSpotlightSearch(query) {
+    const container = document.getElementById("spotlight-results-container");
+    const countEl = document.getElementById("spotlight-count");
+    const q = (query || "").trim();
+
+    if (!q && !this.spotlightDept) {
+      this.spotlightResults = [];
+      if (container) {
+        container.innerHTML = `
+          <div class="spotlight-empty">
+            <p>Digite para buscar em todos os manuais, POPs e procedimentos corporativos.</p>
+            <span style="font-size:0.75rem; color:var(--text-muted);">Dica: use <kbd>↑</kbd> <kbd>↓</kbd> para navegar e <kbd>Enter</kbd> para abrir</span>
+          </div>
+        `;
+      }
+      if (countEl) countEl.textContent = "Pronto para buscar";
+      return;
+    }
+
+    try {
+      let url = `/api/search?q=${encodeURIComponent(q)}&`;
+      if (this.spotlightDept) url += `dept=${encodeURIComponent(this.spotlightDept)}&`;
+      const res = await this.apiFetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      this.spotlightResults = data.results || [];
+      this.spotlightSelectedIdx = 0;
+
+      if (countEl) {
+        countEl.textContent = `${data.total} resultado${data.total === 1 ? '' : 's'} encontrado${data.total === 1 ? '' : 's'}`;
+      }
+
+      if (this.spotlightResults.length === 0) {
+        container.innerHTML = `
+          <div class="spotlight-empty">
+            <p>Nenhum procedimento encontrado para "<strong>${escapeHtml(q)}</strong>"</p>
+            <span style="font-size:0.75rem; color:var(--text-muted);">Tente termos mais genéricos ou mude o filtro departamental.</span>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = this.spotlightResults.map((r, idx) => {
+        const isSel = idx === this.spotlightSelectedIdx;
+        return `
+          <div class="spotlight-item ${isSel ? 'active' : ''}" data-idx="${idx}" onclick="app.selectSpotlightItem(${idx})">
+            <div class="spotlight-item-header">
+              <span class="spotlight-item-title">${escapeHtml(r.title)}</span>
+              <div class="spotlight-item-badges">
+                <span class="tag-dept" style="font-size:0.65rem;">${escapeHtml(r.department_name)}</span>
+                <span class="badge-status status-${r.status}" style="font-size:0.65rem;">v${r.version_number}</span>
+              </div>
+            </div>
+            ${r.snippet ? `<div class="spotlight-item-snippet">${r.snippet}</div>` : `<div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(r.description || "")}</div>`}
+          </div>
+        `;
+      }).join("");
+
+    } catch (e) {
+      console.error("Erro na busca spotlight:", e);
+    }
+  }
+
+  onSpotlightKeyDown(e) {
+    if (e.key === "Escape") {
+      this.closeSpotlight();
+      return;
+    }
+
+    if (this.spotlightResults.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      this.spotlightSelectedIdx = (this.spotlightSelectedIdx + 1) % this.spotlightResults.length;
+      this.updateSpotlightSelection();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      this.spotlightSelectedIdx = (this.spotlightSelectedIdx - 1 + this.spotlightResults.length) % this.spotlightResults.length;
+      this.updateSpotlightSelection();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      this.selectSpotlightItem(this.spotlightSelectedIdx);
+    }
+  }
+
+  updateSpotlightSelection() {
+    const items = document.querySelectorAll(".spotlight-item");
+    items.forEach((item, idx) => {
+      const isSel = idx === this.spotlightSelectedIdx;
+      item.classList.toggle("active", isSel);
+      if (isSel) {
+        item.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+
+  selectSpotlightItem(idx) {
+    const doc = this.spotlightResults[idx];
+    if (!doc) return;
+    this.closeSpotlight();
+    this.openReader(doc.department_slug, doc.slug);
   }
 
   showCatalog() {
@@ -2220,6 +2396,25 @@ document.addEventListener("DOMContentLoaded", () => {
     const sm = document.getElementById("slash-command-menu");
     if (sm && (!e.target || !e.target.closest("#slash-command-menu"))) {
       sm.style.display = "none";
+    }
+  });
+
+  // Atalhos Globais de Teclado (Fase 5 - Spotlight)
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      app.openSpotlight();
+      return;
+    }
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    const isEditing = tag === "INPUT" || tag === "TEXTAREA" || (document.activeElement && document.activeElement.isContentEditable);
+    if (e.key === "/" && !isEditing) {
+      e.preventDefault();
+      app.openSpotlight();
+      return;
+    }
+    if (e.key === "Escape") {
+      app.closeSpotlight();
     }
   });
 });

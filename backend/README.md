@@ -42,7 +42,8 @@ uv run uvicorn app.main:app --reload --port 8000
 - `GET /api/auth/users`: Lista usuários para simulação (exclusivo para perfil Administrador).
 - `POST /api/auth/switch-user`: Alterna a sessão ativa para simulação de outro colaborador (RBAC restrito).
 
-### 2. Navegação & Taxonomia
+### 2. Navegação & Busca Global (Fase 5)
+- `GET /api/search`: Busca full-text multi-campo (título, código, tags, Markdown) com ponderação de relevância, snippets com `<mark>` e filtros combinados.
 - `GET /api/navigation/tree`: Árvore hierárquica completa de departamentos, categorias e contagem de manuais acessíveis.
 - `GET /api/departments`: Lista departamentos ativos respeitando permissões.
 - `GET /api/categories`: Lista categorias de documentos.
