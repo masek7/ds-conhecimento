@@ -2,6 +2,7 @@ import io
 import csv
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, Response
 
@@ -23,8 +24,12 @@ class AdminCreateUserRequest(BaseModel):
     password: str
     is_active: bool = True
     global_role: Optional[str] = "Leitor"
+    role_name: Optional[str] = None
+    is_admin: Optional[bool] = None
     departments: Optional[List[str]] = []
+    department_ids: Optional[List[str]] = None
     department_roles: Optional[Dict[str, str]] = {}
+    department_role_name: Optional[str] = None
 
 
 class AdminUpdateUserRequest(BaseModel):
@@ -33,8 +38,12 @@ class AdminUpdateUserRequest(BaseModel):
     password: Optional[str] = None
     is_active: Optional[bool] = None
     global_role: Optional[str] = None
+    role_name: Optional[str] = None
+    is_admin: Optional[bool] = None
     departments: Optional[List[str]] = None
+    department_ids: Optional[List[str]] = None
     department_roles: Optional[Dict[str, str]] = None
+    department_role_name: Optional[str] = None
 
 
 class AdminUserStatusRequest(BaseModel):
@@ -58,6 +67,11 @@ def format_user_detail(u: User, db: Session) -> Dict[str, Any]:
     perms = get_user_effective_permissions(u, db)
     depts = [m.department.name for m in u.departments if m.department]
     dept_slugs = [m.department.slug for m in u.departments if m.department]
+    dept_ids = [m.department.id for m in u.departments if m.department]
+    dept_objs = [
+        {"id": m.department.id, "name": m.department.name, "slug": m.department.slug}
+        for m in u.departments if m.department
+    ]
     return {
         "id": u.id,
         "username": u.username,
@@ -67,6 +81,8 @@ def format_user_detail(u: User, db: Session) -> Dict[str, Any]:
         "created_at": u.created_at.strftime("%d/%m/%Y %H:%M") if u.created_at else None,
         "departments": depts,
         "department_slugs": dept_slugs,
+        "department_ids": dept_ids,
+        "department_objects": dept_objs,
         "is_admin": perms["is_admin"],
         "global_roles": perms["global_roles"],
         "department_roles": perms["department_roles"]
@@ -104,27 +120,42 @@ def create_user_by_admin(req: AdminCreateUserRequest, current_user: User, db: Se
     db.add(user)
     db.flush()
 
+    # Normalização de campos alternativos
+    effective_global_role = req.global_role
+    if req.is_admin:
+        effective_global_role = "Administrador"
+    elif req.role_name and (not effective_global_role or effective_global_role == "Leitor"):
+        effective_global_role = req.role_name
+
+    effective_departments = req.departments if req.departments is not None else []
+    if req.department_ids:
+        effective_departments = list(set(effective_departments + req.department_ids))
+
+    effective_dept_roles = req.department_roles if req.department_roles is not None else {}
+    if req.department_role_name and effective_departments and not effective_dept_roles:
+        effective_dept_roles = {d_k: req.department_role_name for d_k in effective_departments}
+
     # Atribuição de Departamentos
-    for dept_id_or_slug in (req.departments or []):
+    for dept_id_or_slug in effective_departments:
         d = db.query(Department).filter(
-            (Department.slug == dept_id_or_slug) | (Department.id == dept_id_or_slug)
+            (Department.slug == dept_id_or_slug) | (Department.id == dept_id_or_slug) | (Department.name == dept_id_or_slug)
         ).first()
         if d:
             db.add(DepartmentMembership(user_id=user.id, department_id=d.id))
 
     # Atribuição de Papel Global
-    if req.global_role:
-        role = db.query(Role).filter_by(name=req.global_role).first()
+    if effective_global_role:
+        role = db.query(Role).filter(func.lower(Role.name) == func.lower(effective_global_role)).first()
         if role:
             db.add(UserRoleAssignment(user_id=user.id, role_id=role.id, department_id=None))
 
     # Atribuição de Papéis Departamentais
-    if req.department_roles:
-        for dept_key, role_name in req.department_roles.items():
+    if effective_dept_roles:
+        for dept_key, role_name in effective_dept_roles.items():
             d = db.query(Department).filter(
-                (Department.slug == dept_key) | (Department.id == dept_key)
+                (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
             ).first()
-            r = db.query(Role).filter_by(name=role_name).first()
+            r = db.query(Role).filter(func.lower(Role.name) == func.lower(role_name)).first()
             if d and r:
                 db.add(UserRoleAssignment(user_id=user.id, role_id=r.id, department_id=d.id))
 
@@ -137,8 +168,8 @@ def create_user_by_admin(req: AdminCreateUserRequest, current_user: User, db: Se
         details={
             "created_username": user.username,
             "display_name": user.display_name,
-            "global_role": req.global_role,
-            "departments": req.departments
+            "global_role": effective_global_role,
+            "departments": effective_departments
         }
     )
     db.add(audit)
@@ -176,30 +207,44 @@ def update_user_by_admin(user_id: str, req: AdminUpdateUserRequest, current_user
         user.is_active = req.is_active
 
     # Atualização de Departamentos e Papéis
-    if req.departments is not None:
+    effective_depts = req.departments
+    if effective_depts is None and req.department_ids is not None:
+        effective_depts = req.department_ids
+
+    if effective_depts is not None:
         db.query(DepartmentMembership).filter_by(user_id=user.id).delete()
-        for dept_key in req.departments:
+        for dept_key in effective_depts:
             d = db.query(Department).filter(
-                (Department.slug == dept_key) | (Department.id == dept_key)
+                (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
             ).first()
             if d:
                 db.add(DepartmentMembership(user_id=user.id, department_id=d.id))
-        changes["departments"] = req.departments
+        changes["departments"] = effective_depts
 
-    if req.global_role is not None or req.department_roles is not None:
+    effective_global_role = req.global_role
+    if req.is_admin is True:
+        effective_global_role = "Administrador"
+    elif req.role_name and not effective_global_role:
+        effective_global_role = req.role_name
+
+    effective_dept_roles = req.department_roles
+    if req.department_role_name and effective_depts and effective_dept_roles is None:
+        effective_dept_roles = {d_k: req.department_role_name for d_k in effective_depts}
+
+    if effective_global_role is not None or effective_dept_roles is not None:
         db.query(UserRoleAssignment).filter_by(user_id=user.id).delete()
 
-        if req.global_role:
-            r = db.query(Role).filter_by(name=req.global_role).first()
+        if effective_global_role:
+            r = db.query(Role).filter(func.lower(Role.name) == func.lower(effective_global_role)).first()
             if r:
                 db.add(UserRoleAssignment(user_id=user.id, role_id=r.id, department_id=None))
 
-        if req.department_roles:
-            for dept_key, role_name in req.department_roles.items():
+        if effective_dept_roles:
+            for dept_key, role_name in effective_dept_roles.items():
                 d = db.query(Department).filter(
-                    (Department.slug == dept_key) | (Department.id == dept_key)
+                    (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
                 ).first()
-                r = db.query(Role).filter_by(name=role_name).first()
+                r = db.query(Role).filter(func.lower(Role.name) == func.lower(role_name)).first()
                 if d and r:
                     db.add(UserRoleAssignment(user_id=user.id, role_id=r.id, department_id=d.id))
 

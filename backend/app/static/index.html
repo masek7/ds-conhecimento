@@ -638,11 +638,13 @@
       <!-- TAB 1: GESTÃO DE COLABORADORES -->
       <div class="admin-tab-pane active" id="admin-tab-users">
         <div class="admin-pane-toolbar">
-          <div class="admin-search-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="14" height="14"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <div style="position: relative; flex: 1; max-width: 380px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="15" height="15" style="position: absolute; left: 12px; top: 11px; color: var(--text-muted); pointer-events: none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input 
               type="text" 
               id="admin-users-search" 
+              class="change-summary-input"
+              style="width: 100%; padding-left: 36px;"
               placeholder="Filtrar por nome, usuário ou departamento..." 
               oninput="app.filterAdminUsers(this.value)"
             />
@@ -674,7 +676,7 @@
       <!-- TAB 2: TRILHA DE AUDITORIA -->
       <div class="admin-tab-pane" id="admin-tab-audit" style="display: none;">
         <div class="admin-pane-toolbar" style="gap: 10px; flex-wrap: wrap;">
-          <select id="admin-audit-action" class="change-summary-input" style="max-width: 200px;" onchange="app.loadAdminAudit()">
+          <select id="admin-audit-action" class="change-summary-input" style="max-width: 220px;" onchange="app.loadAdminAudit()">
             <option value="">Todas as Ações</option>
             <option value="auth.login">auth.login</option>
             <option value="document.publish">document.publish</option>
@@ -685,11 +687,13 @@
             <option value="import.docx_legacy">import.docx_legacy</option>
           </select>
 
-          <div class="admin-search-wrap" style="flex: 1; min-width: 180px;">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="14" height="14"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <div style="position: relative; flex: 1; min-width: 200px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="15" height="15" style="position: absolute; left: 12px; top: 11px; color: var(--text-muted); pointer-events: none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input 
               type="text" 
               id="admin-audit-actor" 
+              class="change-summary-input"
+              style="width: 100%; padding-left: 36px;"
               placeholder="Filtrar por @usuário..." 
               onkeyup="if(event.key==='Enter') app.loadAdminAudit()"
             />

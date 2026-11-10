@@ -2436,12 +2436,16 @@ class AppState {
       this.renderAdminUsers(this.adminUsersCache);
       return;
     }
-    const filtered = this.adminUsersCache.filter(u => 
-      (u.username && u.username.toLowerCase().includes(q)) ||
-      (u.display_name && u.display_name.toLowerCase().includes(q)) ||
-      (u.email && u.email.toLowerCase().includes(q)) ||
-      (u.departments && u.departments.some(d => d.name.toLowerCase().includes(q)))
-    );
+    const filtered = this.adminUsersCache.filter(u => {
+      const uname = (u.username || "").toLowerCase();
+      const dname = (u.display_name || "").toLowerCase();
+      const email = (u.email || "").toLowerCase();
+      const matchDept = (u.departments || []).some(d => {
+        const name = typeof d === 'object' ? (d.name || d.slug || '') : String(d);
+        return name.toLowerCase().includes(q);
+      });
+      return uname.includes(q) || dname.includes(q) || email.includes(q) || matchDept;
+    });
     this.renderAdminUsers(filtered);
   }
 
@@ -2458,15 +2462,19 @@ class AppState {
       const isAdmin = u.is_admin;
       const globalRole = (u.global_roles && u.global_roles[0]) || (isAdmin ? "administrador" : "leitor");
       let roleBadgeClass = "admin-badge-leitor";
-      if (isAdmin || globalRole === "administrador") roleBadgeClass = "admin-badge-admin";
-      else if (globalRole === "editor") roleBadgeClass = "admin-badge-editor";
-      else if (globalRole === "revisor" || globalRole === "aprovador") roleBadgeClass = "admin-badge-revisor";
+      if (isAdmin || globalRole.toLowerCase() === "administrador") roleBadgeClass = "admin-badge-admin";
+      else if (globalRole.toLowerCase() === "editor") roleBadgeClass = "admin-badge-editor";
+      else if (globalRole.toLowerCase() === "revisor" || globalRole.toLowerCase() === "aprovador") roleBadgeClass = "admin-badge-revisor";
 
-      const deptsHtml = (u.departments && u.departments.length > 0)
-        ? u.departments.map(d => `<span class="admin-dept-tag">${escapeHtml(d.name)}</span>`).join("")
+      const rawDepts = u.departments || [];
+      const deptsHtml = rawDepts.length > 0
+        ? rawDepts.map(d => {
+            const name = typeof d === 'object' ? (d.name || d.slug || '') : String(d);
+            return `<span class="admin-dept-tag">${escapeHtml(name)}</span>`;
+          }).join("")
         : `<span style="font-size:0.75rem; color:var(--text-muted);">Geral / Todos</span>`;
 
-      const isSelf = this.currentUser && this.currentUser.id === u.id;
+      const isSelf = this.currentUser && String(this.currentUser.id) === String(u.id);
 
       return `
         <tr>
@@ -2487,7 +2495,7 @@ class AppState {
           <td>${deptsHtml}</td>
           <td>
             <label class="admin-status-toggle" title="${isSelf ? 'Você não pode desativar seu próprio acesso' : (u.is_active ? 'Conta Ativa' : 'Conta Inativa')}">
-              <input type="checkbox" ${u.is_active ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="app.toggleAdminUserStatus(${u.id}, this.checked, this)">
+              <input type="checkbox" ${u.is_active ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="app.toggleAdminUserStatus('${u.id}', this.checked, this)">
               <div class="admin-toggle-track">
                 <div class="admin-toggle-thumb"></div>
               </div>
@@ -2497,7 +2505,7 @@ class AppState {
             </label>
           </td>
           <td style="text-align: right;">
-            <button class="btn btn-outline btn-sm" onclick="app.openAdminUserModal(${u.id})" style="padding: 4px 8px; font-size: 0.75rem;">
+            <button class="btn btn-outline btn-sm" onclick="app.openAdminUserModal('${u.id}')" style="padding: 4px 10px; font-size: 0.75rem;">
               Editar
             </button>
           </td>
@@ -2521,7 +2529,7 @@ class AppState {
       }
       const updated = await res.json();
       if (this.adminUsersCache) {
-        const u = this.adminUsersCache.find(x => x.id === userId);
+        const u = this.adminUsersCache.find(x => String(x.id) === String(userId));
         if (u) u.is_active = updated.is_active;
         this.renderAdminUsers(this.adminUsersCache);
       }
@@ -2531,7 +2539,11 @@ class AppState {
     }
   }
 
-  openAdminUserModal(userId = null) {
+  async openAdminUserModal(userId = null) {
+    if (!this.departments || this.departments.length === 0) {
+      await this.loadDepartments();
+    }
+
     const modal = document.getElementById("modal-admin-user-form");
     if (!modal) return;
 
@@ -2550,26 +2562,29 @@ class AppState {
     const activeCheck = document.getElementById("admin-form-is-active");
     const deptsContainer = document.getElementById("admin-form-depts-container");
 
-    // Renderiza departamentos
+    // Renderiza departamentos com estilo idêntico aos inputs padrão
     if (deptsContainer && this.departments) {
       deptsContainer.innerHTML = this.departments.map(d => `
         <label class="admin-dept-check-item">
-          <input type="checkbox" name="admin-form-dept" value="${d.id}" id="admin-dept-chk-${d.id}">
+          <input type="checkbox" name="admin-form-dept" value="${escapeHtml(d.id)}" id="admin-dept-chk-${escapeHtml(d.id)}" data-slug="${escapeHtml(d.slug)}" data-name="${escapeHtml(d.name)}">
           <span>${escapeHtml(d.name)}</span>
         </label>
       `).join("");
     }
 
     if (userId) {
-      const user = this.adminUsersCache ? this.adminUsersCache.find(u => u.id === userId) : null;
-      if (!user) return;
+      const user = this.adminUsersCache ? this.adminUsersCache.find(u => String(u.id) === String(userId)) : null;
+      if (!user) {
+        alert("Colaborador não encontrado.");
+        return;
+      }
 
       titleEl.textContent = "Editar Colaborador";
       idInput.value = user.id;
       userInput.value = user.username;
       userInput.disabled = true;
       if (userHelp) userHelp.textContent = "O identificador de login corporativo não pode ser alterado";
-      nameInput.value = user.display_name;
+      nameInput.value = user.display_name || "";
       emailInput.value = user.email || "";
       passInput.value = "";
       if (passLabel) passLabel.textContent = "Redefinir Senha";
@@ -2577,20 +2592,40 @@ class AppState {
 
       adminCheck.checked = !!user.is_admin;
       const gRole = (user.global_roles && user.global_roles[0]) || (user.is_admin ? "administrador" : "editor");
-      if (globalRoleSel) globalRoleSel.value = gRole;
+      if (globalRoleSel) globalRoleSel.value = gRole.toLowerCase();
 
-      const dRole = (user.department_roles && user.department_roles[0]) || "editor";
-      if (deptRoleSel) deptRoleSel.value = dRole;
+      const dRole = (user.department_roles && typeof user.department_roles === 'object')
+        ? (Object.values(user.department_roles)[0] || "editor")
+        : "editor";
+      if (deptRoleSel) deptRoleSel.value = dRole.toLowerCase();
 
       activeCheck.checked = !!user.is_active;
 
-      // Marca departamentos vinculados
-      if (user.departments && user.departments.length > 0) {
-        user.departments.forEach(d => {
-          const chk = document.getElementById(`admin-dept-chk-${d.id}`);
-          if (chk) chk.checked = true;
+      // Coleta identificadores de departamentos vinculados
+      const userDeptKeys = new Set();
+      if (user.departments) {
+        user.departments.forEach(x => userDeptKeys.add(typeof x === 'object' ? x.name : String(x)));
+      }
+      if (user.department_slugs) {
+        user.department_slugs.forEach(x => userDeptKeys.add(String(x)));
+      }
+      if (user.department_ids) {
+        user.department_ids.forEach(x => userDeptKeys.add(String(x)));
+      }
+      if (user.department_objects) {
+        user.department_objects.forEach(x => {
+          if (x.id) userDeptKeys.add(String(x.id));
+          if (x.slug) userDeptKeys.add(String(x.slug));
+          if (x.name) userDeptKeys.add(String(x.name));
         });
       }
+
+      this.departments.forEach(d => {
+        const chk = document.getElementById(`admin-dept-chk-${d.id}`);
+        if (chk) {
+          chk.checked = userDeptKeys.has(String(d.id)) || userDeptKeys.has(String(d.slug)) || userDeptKeys.has(String(d.name));
+        }
+      });
     } else {
       titleEl.textContent = "Novo Colaborador";
       idInput.value = "";
@@ -2669,7 +2704,7 @@ class AppState {
     }
 
     const checkedBoxes = document.querySelectorAll('input[name="admin-form-dept"]:checked');
-    const departmentIds = Array.from(checkedBoxes).map(cb => parseInt(cb.value, 10));
+    const departmentIds = Array.from(checkedBoxes).map(cb => cb.value);
 
     const btnSave = document.getElementById("btn-save-admin-user");
     if (btnSave) {
@@ -2678,6 +2713,16 @@ class AppState {
     }
 
     try {
+      const globalRoleCapitalized = isAdmin 
+        ? "Administrador" 
+        : roleName.charAt(0).toUpperCase() + roleName.slice(1);
+      const deptRoleCapitalized = deptRoleName.charAt(0).toUpperCase() + deptRoleName.slice(1);
+
+      const deptRoles = {};
+      departmentIds.forEach(id => {
+        deptRoles[id] = deptRoleCapitalized;
+      });
+
       let res;
       if (isEdit) {
         const payload = {
@@ -2685,9 +2730,9 @@ class AppState {
           email: email,
           is_admin: isAdmin,
           is_active: isActive,
-          role_name: roleName,
-          department_ids: departmentIds,
-          department_role_name: deptRoleName
+          global_role: globalRoleCapitalized,
+          departments: departmentIds,
+          department_roles: deptRoles
         };
         if (password && password.trim()) {
           payload.password = password.trim();
@@ -2704,9 +2749,10 @@ class AppState {
           email: email,
           password: password,
           is_admin: isAdmin,
-          role_name: roleName,
-          department_ids: departmentIds,
-          department_role_name: deptRoleName
+          is_active: isActive,
+          global_role: globalRoleCapitalized,
+          departments: departmentIds,
+          department_roles: deptRoles
         };
         res = await this.apiFetch("/api/admin/users", {
           method: "POST",
@@ -2724,6 +2770,9 @@ class AppState {
       this.closeAdminUserModal();
       await this.loadAdminUsers();
       await this.loadUsers();
+      if (this.currentUser && String(this.currentUser.id) === String(userId)) {
+        await this.loadCurrentUser();
+      }
     } catch (e) {
       console.error("Erro ao salvar colaborador:", e);
       alert("Falha na comunicação com o servidor.");

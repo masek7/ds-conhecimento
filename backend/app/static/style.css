@@ -3088,23 +3088,31 @@ mark {
 
 .admin-depts-picker {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 8px;
-  max-height: 140px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  max-height: 150px;
   overflow-y: auto;
-  padding: 8px;
-  background: #F8FAFC;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid var(--brand-border);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .admin-dept-check-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.8rem;
+  gap: 8px;
+  font-size: 0.82rem;
   cursor: pointer;
-  color: var(--brand-black);
+  color: var(--brand-slate-dark);
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: background 0.15s ease;
+}
+
+.admin-dept-check-item:hover {
+  background: #F8FAFC;
 }
 
 .admin-records-count {
