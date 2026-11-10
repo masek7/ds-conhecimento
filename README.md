@@ -22,7 +22,7 @@ O projeto evoluiu do planejamento arquitetural para um **MVP corporativo complet
   - Editor rico Tiptap com alternância em tempo real entre WYSIWYG, Markdown puro e Split View.
 - ✅ **Opção C — Exportação Corporativa de Documentos em PDF**:
   - Motor institucional baseado em **ReportLab** e **Pillow** (`NumberedCanvas` em dois passos).
-  - Cabeçalho padronizado com selo Di Santinni, marca d'água corporativa de segurança e rodapé de confidencialidade com hash de integridade e timestamp ISO 8601.
+  - Cabeçalho padronizado com selo institucional DS Conhecimento, marca d'água corporativa de segurança e rodapé de confidencialidade com hash de integridade e timestamp ISO 8601.
   - Metadados completos na capa (Código, Departamento, Versão Vigente, Responsável, Tags).
   - Botão de exportação direta com 1 clique integrado à barra de leitura.
 - ✅ **Opção B — Containerização com Docker & Docker Compose**:

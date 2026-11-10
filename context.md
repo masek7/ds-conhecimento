@@ -407,7 +407,7 @@ O desenvolvimento seguiu rigorosamente a ordem sequencial estipulada e a políti
 ### 12.3 Opção C — Exportação Corporativa de Documentos em PDF (Concluída)
 - Motor em Python utilizando ReportLab e Pillow.
 - Numeração institucional em dois passos (`NumberedCanvas`: "Página X de Y").
-- Cabeçalho padronizado com marca Di Santinni / DS Conhecimento, marca d'água corporativa e rodapé de confidencialidade com hash de versão e timestamp ISO 8601.
+- Cabeçalho padronizado com marca institucional DS Conhecimento, marca d'água corporativa e rodapé de confidencialidade com hash de versão e timestamp ISO 8601.
 - Metadados sumarizados e conversão de elementos Markdown (cabeçalhos, tabelas, blocos de código, callouts).
 - Endpoint `/api/documents/{dept_slug}/{doc_slug}/export/pdf` e botão integrado na barra de leitura.
 
