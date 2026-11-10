@@ -238,6 +238,16 @@ const ModernSelect = {
       if (!isOpen) {
         wrapper.classList.add("open");
         trigger.setAttribute("aria-expanded", "true");
+        // Ajusta direção de abertura (upwards se estiver próximo à borda inferior)
+        const rect = trigger.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        if (spaceBelow < 220 && rect.top > 220) {
+          dropdown.style.top = "auto";
+          dropdown.style.bottom = "calc(100% + 4px)";
+        } else {
+          dropdown.style.top = "calc(100% + 4px)";
+          dropdown.style.bottom = "auto";
+        }
         const selOpt = dropdown.querySelector(".modern-select-option.selected");
         if (selOpt) {
           selOpt.scrollIntoView({ block: "nearest" });
@@ -1813,7 +1823,14 @@ class AppState {
   setEditorMode(mode, btn) {
     this.editorMode = mode;
     document.querySelectorAll(".editor-mode-tab").forEach(b => b.classList.remove("active"));
-    if (btn) btn.classList.add("active");
+    if (btn) {
+      btn.classList.add("active");
+    } else {
+      const tabBtns = document.querySelectorAll(".editor-mode-tab");
+      if (mode === "wysiwyg" && tabBtns[0]) tabBtns[0].classList.add("active");
+      else if (mode === "markdown" && tabBtns[1]) tabBtns[1].classList.add("active");
+      else if (mode === "split" && tabBtns[2]) tabBtns[2].classList.add("active");
+    }
 
     const wysiwygPane = document.getElementById("editor-wysiwyg-pane");
     const markdownPane = document.getElementById("editor-markdown-pane");
@@ -1829,7 +1846,7 @@ class AppState {
       wysiwygPane.style.display = "block";
       markdownPane.style.display = "none";
       splitPane.style.display = "none";
-      if (formattingTools) formattingTools.style.visibility = "visible";
+      if (formattingTools) formattingTools.style.display = "inline-flex";
       if (this.tiptapEditor) {
         this.tiptapEditor.commands.setContent(this.editorMarkdownContent);
       } else {
@@ -1840,14 +1857,14 @@ class AppState {
       wysiwygPane.style.display = "none";
       markdownPane.style.display = "block";
       splitPane.style.display = "none";
-      if (formattingTools) formattingTools.style.visibility = "hidden";
+      if (formattingTools) formattingTools.style.display = "none";
       document.getElementById("raw-markdown-input").value = this.editorMarkdownContent;
     } else if (mode === "split") {
       this.syncEditorMarkdown();
       wysiwygPane.style.display = "none";
       markdownPane.style.display = "block";
       splitPane.style.display = "block";
-      if (formattingTools) formattingTools.style.visibility = "hidden";
+      if (formattingTools) formattingTools.style.display = "none";
       document.getElementById("raw-markdown-input").value = this.editorMarkdownContent;
       document.getElementById("split-preview-content").innerHTML = MarkdownConverter.toHtml(this.editorMarkdownContent);
     }

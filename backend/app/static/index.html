@@ -501,7 +501,7 @@
         <h3>Criar Novo Manual ou POP</h3>
         <button class="btn btn-ghost btn-sm" onclick="app.closeNewDocModal()">✕</button>
       </div>
-      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1 1 auto; overflow-y: auto;">
         <div>
           <label>Título Oficial</label>
           <input type="text" id="new-doc-title" class="change-summary-input" style="width:100%;" placeholder="Ex: POP-TI-005: Procedimento de Backup e Restauração">
@@ -547,7 +547,7 @@
         <h3>Pipeline de Importação DOCX</h3>
         <button class="btn btn-ghost btn-sm" onclick="app.closeImportModal()">✕</button>
       </div>
-      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1 1 auto; overflow-y: auto;">
         <p style="font-size: 0.84rem; color: var(--notion-text-muted);">
           Migre procedimentos e manuais em formato Word DOCX do acervo legado. O arquivo original é armazenado com integridade SHA-256 e um rascunho Markdown é gerado para revisão humana.
         </p>
@@ -751,7 +751,7 @@
         <h3 id="admin-user-modal-title">Novo Colaborador</h3>
         <button class="btn btn-ghost btn-sm" onclick="app.closeAdminUserModal()">✕</button>
       </div>
-      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1 1 auto; overflow-y: auto;">
         <input type="hidden" id="admin-form-user-id" />
 
         <div style="display: flex; gap: 12px;">
