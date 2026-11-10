@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DS Conhecimento — Di-Santinni</title>
+  <link rel="icon" id="app-favicon" type="image/svg+xml" href="/static/brand/ds-conhecimento-symbol-small.svg">
+  <script>
+    (function() {
+      function syncThemeFavicon() {
+        var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var favicon = document.getElementById('app-favicon') || document.querySelector('link[rel="icon"]');
+        if (favicon) {
+          favicon.href = isDark 
+            ? '/static/brand/ds-conhecimento-symbol-small-white.svg' 
+            : '/static/brand/ds-conhecimento-symbol-small.svg';
+        }
+      }
+      syncThemeFavicon();
+      if (window.matchMedia) {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeFavicon);
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v=2.4">
+</head>
+<body>
+
+  <div class="app-layout">
+
+    <!-- ======================================================================
+         Sidebar Navigation (DS Conhecimento Brand + Hierarchical Tree)
+         ====================================================================== -->
+    <aside class="app-sidebar">
+      
+      <!-- DS Conhecimento Brand Header -->
+      <div class="brand-sidebar-header">
+        <a href="#" class="brand-header-link" onclick="app.showCatalog(); return false;" title="Ir para o Acervo Corporativo">
+          <img src="/static/brand/ds-conhecimento-symbol.svg" alt="Símbolo DS Conhecimento" class="brand-symbol-header" />
+          <div class="brand-text-header">
+            <div class="brand-product-name"><span class="brand-ds">DS</span> Conhecimento</div>
+            <div class="brand-company-tag">DI-SANTINNI</div>
+          </div>
+        </a>
+      </div>
+
+      <!-- Slite Workspace & User Profile Header -->
+      <div class="slite-sidebar-user">
+        <button class="slite-user-trigger" onclick="app.toggleUserMenu(event)" title="Perfil e Sessão Ativa">
+          <div class="slite-user-left">
+            <div class="user-avatar-badge" id="slite-user-avatar">
+              <span id="slite-user-avatar-text">AD</span>
+            </div>
+            <div class="slite-user-details">
+              <span class="workspace-name" id="slite-user-display-name">Carregando...</span>
+              <span class="slite-user-role" id="slite-user-role-label">Autenticando</span>
+            </div>
+          </div>
+          <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+
+        <!-- Popover de Perfil e Sessão -->
+        <div class="slite-user-menu" id="slite-user-menu">
+          <div class="slite-user-summary">
+            <div class="slite-user-summary-name" id="slite-popover-name">Nome do Usuário</div>
+            <div class="slite-user-summary-email" id="slite-popover-email">usuario@disantinni.com.br</div>
+            <div class="slite-user-summary-badge" id="slite-popover-badge">Perfil</div>
+          </div>
+
+          <div id="slite-admin-simulator-block" style="display: none;">
+            <div class="slite-menu-divider"></div>
+            <div class="slite-menu-header">Simular Papel (Admin)</div>
+            <div id="slite-user-menu-list">
+              <!-- Preenchido dinamicamente via JS se admin -->
+            </div>
+          </div>
+
+          <div class="slite-menu-divider"></div>
+          <button class="slite-menu-action-item logout-btn" onclick="app.logout()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="14" height="14"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>Encerrar Sessão</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Actions (Slite Search & New Doc) -->
+      <div class="sidebar-quick-actions">
+        <div class="sidebar-search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="global-search" placeholder="Buscar manuais... (Ctrl+K)" oninput="app.handleSearch(this.value)">
+        </div>
+        <button class="slite-btn-new-doc" onclick="app.openNewDocModal()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Novo Procedimento
+        </button>
+      </div>
+
+      <!-- Navigation Tree Scrollable (Cascata: Departamentos > Sistemas > Documentos) -->
+      <div class="sidebar-nav-scroll">
+        <div class="sidebar-section">
+          <div class="sidebar-title">Geral</div>
+          <ul class="sidebar-menu">
+            <li class="sidebar-item active" id="nav-item-all" onclick="app.filterByDepartment(null, this)">
+              <span class="sidebar-item-label">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                Todos os Manuais
+              </span>
+              <span class="count-badge" id="badge-all-count">0</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="sidebar-section" style="flex: 1;">
+          <div class="sidebar-title">Departamentos & Sistemas</div>
+          <div class="tree-container" id="sidebar-tree">
+            <!-- Preenchido dinamicamente via JS em cascata -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="sidebar-footer">
+        <div class="brand-footer-title">DS Conhecimento</div>
+        <div class="brand-footer-sub">Di-Santinni S/A • Governança & SOPs</div>
+      </div>
+    </aside>
+
+    <!-- ======================================================================
+         Main Area (Single TopBar + Dynamic Canvas)
+         ====================================================================== -->
+    <div class="app-main-area">
+
+      <!-- Single Unified TopBar -->
+      <header class="app-topbar">
+        <!-- Left: Context / Breadcrumbs -->
+        <div class="topbar-left" id="topbar-left">
+          <div class="topbar-breadcrumb" id="topbar-breadcrumb">
+            <span class="breadcrumb-item active" onclick="app.showCatalog()">Acervo Corporativo</span>
+          </div>
+        </div>
+
+        <!-- Right: Actions for Catalog View -->
+        <div class="topbar-right" id="topbar-catalog-actions">
+          <!-- Proposal Switcher (Linear vs Slite vs Outline) -->
+          <div class="layout-switcher" title="Alterne entre as 3 propostas de Modern Document Platform">
+            <button class="layout-btn" id="layout-btn-linear" onclick="app.setLayoutProposal('linear')">Linear</button>
+            <button class="layout-btn active" id="layout-btn-slite" onclick="app.setLayoutProposal('slite')">Slite</button>
+            <button class="layout-btn" id="layout-btn-outline" onclick="app.setLayoutProposal('outline')">Outline</button>
+          </div>
+
+          <button class="btn btn-ghost btn-sm" onclick="app.openImportModal()" id="btn-import-docx" title="Importar arquivo DOCX">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>Importar DOCX</span>
+          </button>
+
+          <button class="btn btn-ghost btn-sm" onclick="app.openAuditModal()" id="btn-audit" style="display:none;" title="Trilha de auditoria">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Auditoria</span>
+          </button>
+
+          <button class="btn btn-primary btn-sm" onclick="app.openNewDocModal()" id="btn-new-doc">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Novo Manual</span>
+          </button>
+        </div>
+
+        <!-- Right: Actions for Reader View -->
+        <div class="topbar-right" id="topbar-reader-actions" style="display: none;">
+          <button class="btn btn-ghost btn-sm" onclick="app.openVersionsDrawer()" title="Histórico de versões">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Histórico (<strong id="reader-version-badge">v1</strong>)</span>
+          </button>
+
+          <button class="btn btn-ghost btn-sm" onclick="app.openCommentsDrawer()" title="Comentários e discussões">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Comentários (<strong id="reader-comments-count">0</strong>)</span>
+          </button>
+
+          <button class="btn btn-ghost btn-sm" onclick="app.exportCurrentDocPdf()" id="btn-export-pdf" title="Exportar Documento Oficial em PDF">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Exportar PDF</span>
+          </button>
+
+          <button class="btn btn-outline btn-sm" id="btn-edit-current-doc" onclick="app.openEditorForCurrentDoc()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            <span>Editar Documento</span>
+          </button>
+
+          <button class="btn btn-green btn-sm" id="btn-publish-current-doc" style="display:none;" onclick="app.publishCurrentDoc()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Publicar Versão</span>
+          </button>
+        </div>
+
+        <!-- Right: Actions for Editor View -->
+        <div class="topbar-right" id="topbar-editor-actions" style="display: none;">
+          <button class="btn btn-ghost btn-sm" onclick="app.cancelEditor()">Cancelar</button>
+          <button class="btn btn-outline btn-sm" onclick="app.saveDraftOnly()">Salvar Rascunho</button>
+          <button class="btn btn-primary btn-sm" id="btn-editor-publish" onclick="app.publishFromEditor()">Publicar Versão</button>
+        </div>
+      </header>
+
+      <!-- Main Dynamic Content Canvas -->
+      <main class="main-content" id="main-content-scroll">
+        
+        <!-- 1. CATALOG VIEW -->
+        <section id="catalog-view">
+          <div class="catalog-container">
+            <div class="catalog-header">
+              <h1 class="catalog-title" id="catalog-title">Acervo Corporativo</h1>
+              <p class="catalog-subtitle" id="catalog-subtitle">Consulte manuais, procedimentos operacionais padrão e diretrizes homologadas</p>
+            </div>
+
+            <div class="catalog-toolbar">
+              <div class="status-tabs">
+                <button class="status-tab active" onclick="app.filterByStatus('', this)">Todos</button>
+                <button class="status-tab" onclick="app.filterByStatus('published', this)">Publicados</button>
+                <button class="status-tab" onclick="app.filterByStatus('in_review', this)">Em Revisão</button>
+                <button class="status-tab" onclick="app.filterByStatus('draft', this)">Rascunhos</button>
+              </div>
+            </div>
+
+            <div class="doc-grid" id="doc-grid-container">
+              <!-- Preenchido dinamicamente -->
+            </div>
+
+            <div id="catalog-empty" class="empty-state" style="display: none;">
+              <h3>Nenhum documento encontrado</h3>
+              <p>Tente ajustar os filtros ou os termos da pesquisa.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. DOCUMENT READER VIEW (Editorial Focus) -->
+        <section id="reader-view" class="reader-page" style="display: none;">
+          <!-- Document Reader Layout (Canvas + Table of Contents) -->
+          <div class="reader-layout">
+            <div class="reader-canvas">
+              <h1 class="doc-main-title" id="reader-doc-title"></h1>
+
+              <!-- Slite Compact Meta Line -->
+              <div class="reader-meta-compact">
+                <span class="badge-status" id="reader-doc-status"></span>
+                <span>•</span>
+                <span id="reader-doc-dept"></span>
+                <span>•</span>
+                <span id="reader-doc-category"></span>
+                <span>•</span>
+                <span>Atualizado em <strong id="reader-doc-date"></strong></span>
+                <span>•</span>
+                <span>Responsável: <strong id="reader-doc-owner"></strong></span>
+              </div>
+
+              <div class="doc-tags" id="reader-doc-tags" style="margin-bottom: 24px;"></div>
+
+              <!-- Rendered Markdown Body -->
+              <article class="markdown-body" id="reader-content-body">
+                <!-- Renderizado dinamicamente -->
+              </article>
+            </div>
+
+            <!-- Table of Contents Floating on Right -->
+            <aside class="reader-toc" id="reader-toc-container">
+              <div class="toc-title">Neste Manual</div>
+              <div id="reader-toc-links" style="display:flex; flex-direction:column; gap:6px;">
+                <!-- Preenchido dinamicamente via JS extraindo H2/H3 -->
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 3. EDITOR VIEW (Modern Notion/Slite Document Canvas) -->
+        <section id="editor-view" style="display: none; height: 100%;">
+          <div class="editor-container">
+            
+            <!-- Sleek Sticky Formatting Toolbar -->
+            <div class="editor-toolbar" id="editor-toolbar">
+              <div class="toolbar-group">
+                <button class="tool-btn" onclick="app.editorUndo()" title="Desfazer (Ctrl+Z)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                </button>
+                <button class="tool-btn" onclick="app.editorRedo()" title="Refazer (Ctrl+Y)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+                </button>
+              </div>
+
+              <div class="tool-divider"></div>
+
+              <div class="toolbar-group">
+                <button class="tool-btn" id="tb-bold" onclick="app.editorToggleBold()" title="Negrito (Ctrl+B)">
+                  <span style="font-weight:700;">B</span>
+                </button>
+                <button class="tool-btn" id="tb-italic" onclick="app.editorToggleItalic()" title="Itálico (Ctrl+I)">
+                  <span style="font-style:italic;">I</span>
+                </button>
+                <button class="tool-btn" id="tb-strike" onclick="app.editorToggleStrike()" title="Tachado">
+                  <span style="text-decoration:line-through;">S</span>
+                </button>
+              </div>
+
+              <div class="tool-divider"></div>
+
+              <div class="toolbar-group">
+                <button class="tool-btn" id="tb-h1" onclick="app.editorToggleHeading(1)" title="Título Grande H1">
+                  <span style="font-weight:700; font-size:0.8rem;">H1</span>
+                </button>
+                <button class="tool-btn" id="tb-h2" onclick="app.editorToggleHeading(2)" title="Título Médio H2">
+                  <span style="font-weight:700; font-size:0.8rem;">H2</span>
+                </button>
+                <button class="tool-btn" id="tb-h3" onclick="app.editorToggleHeading(3)" title="Título Pequeno H3">
+                  <span style="font-weight:700; font-size:0.8rem;">H3</span>
+                </button>
+              </div>
+
+              <div class="tool-divider"></div>
+
+              <div class="toolbar-group">
+                <button class="tool-btn" id="tb-bullet" onclick="app.editorToggleBulletList()" title="Lista com Marcadores">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                </button>
+                <button class="tool-btn" id="tb-ordered" onclick="app.editorToggleOrderedList()" title="Lista Numerada">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/></svg>
+                </button>
+                <button class="tool-btn" id="tb-blockquote" onclick="app.editorToggleBlockquote()" title="Callout / Citação em Destaque">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/></svg>
+                </button>
+                <button class="tool-btn" id="tb-codeblock" onclick="app.editorToggleCodeBlock()" title="Bloco de Código">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                </button>
+              </div>
+
+              <div class="tool-divider"></div>
+
+              <!-- Media & Table Dropdown -->
+              <div class="toolbar-group">
+                <button class="tool-btn" onclick="app.editorInsertImage()" title="Inserir Imagem Corporativa">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  <span style="margin-left: 4px;">Imagem</span>
+                </button>
+
+                <div class="tool-dropdown-wrapper">
+                  <button class="tool-btn" id="tb-table-btn" onclick="app.toggleTableMenu(event)" title="Opções de Tabela">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                    <span style="margin-left: 4px;">Tabela</span>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left: 3px;"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+
+                  <div class="tool-dropdown-menu" id="tool-table-menu" style="display: none;">
+                    <div class="tool-menu-label">Tabela Corporativa</div>
+                    <button class="tool-menu-item" onclick="app.editorInsertTable()">+ Inserir Nova Tabela (3x3)</button>
+                    <div class="tool-menu-sep"></div>
+                    <button class="tool-menu-item" onclick="app.editorAddRow()">+ Inserir Linha Abaixo</button>
+                    <button class="tool-menu-item" onclick="app.editorDeleteRow()">- Excluir Linha Atual</button>
+                    <button class="tool-menu-item" onclick="app.editorAddColumn()">+ Inserir Coluna à Direita</button>
+                    <button class="tool-menu-item" onclick="app.editorDeleteColumn()">- Excluir Coluna Atual</button>
+                    <div class="tool-menu-sep"></div>
+                    <button class="tool-menu-item danger" onclick="app.editorDeleteTable()">✕ Excluir Tabela Inteira</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right: Mode Switcher -->
+              <div class="toolbar-right-modes">
+                <div class="editor-mode-tabs">
+                  <button class="editor-mode-tab active" onclick="app.setEditorMode('wysiwyg', this)">Visual</button>
+                  <button class="editor-mode-tab" onclick="app.setEditorMode('markdown', this)">Markdown</button>
+                  <button class="editor-mode-tab" onclick="app.setEditorMode('split', this)">Lado a Lado</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Workspace Editorial Canvas -->
+            <div class="editor-workspace">
+              <div class="editor-pane" id="editor-wysiwyg-pane">
+                <div class="editor-sheet">
+                  <div class="wysiwyg-content markdown-body" id="wysiwyg-editor"></div>
+                </div>
+              </div>
+
+              <div class="editor-pane" id="editor-markdown-pane" style="display: none;">
+                <div class="editor-sheet">
+                  <textarea id="raw-markdown-input" class="raw-textarea" oninput="app.onMarkdownInput()" placeholder="Digite o conteúdo canônico em Markdown..."></textarea>
+                </div>
+              </div>
+
+              <div class="editor-pane split-preview" id="editor-split-pane" style="display: none;">
+                <div class="editor-sheet">
+                  <div class="markdown-body" id="split-preview-content"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Floating Slash Command Menu (Notion-like) -->
+            <div id="slash-command-menu" class="slash-menu" style="display: none;">
+              <div class="slash-menu-header">Comandos & Blocos (digite para filtrar)</div>
+              <div class="slash-menu-list" id="slash-menu-list">
+                <div class="slash-menu-item" onclick="app.slashExecute('h1')">
+                  <div class="slash-icon">H1</div>
+                  <div class="slash-info"><strong>Título Principal</strong><span>Seção grande do manual</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('h2')">
+                  <div class="slash-icon">H2</div>
+                  <div class="slash-info"><strong>Subtítulo</strong><span>Subseção intermediária</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('h3')">
+                  <div class="slash-icon">H3</div>
+                  <div class="slash-info"><strong>Sub-tópico</strong><span>Detalhe ou passo específico</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('bulletList')">
+                  <div class="slash-icon">•</div>
+                  <div class="slash-info"><strong>Lista com Marcadores</strong><span>Lista de tópicos simples</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('orderedList')">
+                  <div class="slash-icon">1.</div>
+                  <div class="slash-info"><strong>Lista Numerada</strong><span>Sequência ou passo a passo</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('callout')">
+                  <div class="slash-icon">💡</div>
+                  <div class="slash-info"><strong>Callout em Destaque</strong><span>Caixa visual com aviso ou nota importante</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('table')">
+                  <div class="slash-icon">📊</div>
+                  <div class="slash-info"><strong>Tabela Interativa</strong><span>Grade organizada em linhas e colunas</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('codeBlock')">
+                  <div class="slash-icon">&lt;/&gt;</div>
+                  <div class="slash-info"><strong>Bloco de Código</strong><span>Trecho de comando, query SQL ou código</span></div>
+                </div>
+                <div class="slash-menu-item" onclick="app.slashExecute('image')">
+                  <div class="slash-icon">🖼️</div>
+                  <div class="slash-info"><strong>Imagem Corporativa</strong><span>Inserir imagem por URL ou mídia interna</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Modern Editorial Footer -->
+            <div class="editor-footer-bar">
+              <div class="footer-left-info">
+                <span class="shortcuts-hint">💡 <strong>Dica:</strong> Digite <code>/</code> em uma nova linha para inserir tabelas, callouts e blocos</span>
+              </div>
+
+              <div class="footer-right-actions">
+                <input type="text" id="editor-change-summary" class="change-summary-input" placeholder="Resumo da versão (ex: Atualização das regras de prazo)...">
+                <button class="btn btn-outline btn-sm" onclick="app.saveDraftOnly()">Salvar Rascunho</button>
+                <button class="btn btn-outline btn-sm" onclick="app.submitForReview()">Submeter p/ Revisão</button>
+                <button class="btn btn-primary btn-sm" id="btn-editor-publish-footer" onclick="app.publishFromEditor()">Publicar Versão</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- DRAWER: Histórico de Versões -->
+  <div class="drawer" id="versions-drawer">
+    <div class="drawer-header">
+      <h3>Histórico de Snapshots</h3>
+      <button class="btn btn-ghost btn-sm" onclick="app.closeVersionsDrawer()">✕</button>
+    </div>
+    <div class="drawer-body" id="versions-list-container">
+      <!-- Preenchido via API -->
+    </div>
+  </div>
+
+  <!-- DRAWER: Comentários -->
+  <div class="drawer" id="comments-drawer">
+    <div class="drawer-header">
+      <h3>Discussão do Manual</h3>
+      <button class="btn btn-ghost btn-sm" onclick="app.closeCommentsDrawer()">✕</button>
+    </div>
+    <div class="drawer-body" style="display: flex; flex-direction: column; gap: 16px;">
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <textarea id="new-comment-body" style="width:100%; border:1px solid var(--notion-border-strong); border-radius:6px; padding:10px; font-size:0.85rem; font-family:var(--font-sans);" rows="3" placeholder="Adicione uma observação técnica ou sugestão..."></textarea>
+        <button class="btn btn-primary btn-sm" style="align-self: flex-end;" onclick="app.submitNewComment()">Publicar Comentário</button>
+      </div>
+      <div id="comments-list-container" style="display: flex; flex-direction: column; gap: 12px; margin-top: 10px;">
+        <!-- Preenchido via API -->
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Novo Manual -->
+  <div class="modal-overlay" id="modal-new-doc">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Criar Novo Manual ou POP</h3>
+        <button class="btn btn-ghost btn-sm" onclick="app.closeNewDocModal()">✕</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <div>
+          <label>Título Oficial</label>
+          <input type="text" id="new-doc-title" class="change-summary-input" style="width:100%;" placeholder="Ex: POP-TI-005: Procedimento de Backup e Restauração">
+        </div>
+        <div style="display: flex; gap: 12px;">
+          <div style="flex: 1;">
+            <label>Slug / Identificador</label>
+            <input type="text" id="new-doc-slug" class="change-summary-input" style="width:100%;" placeholder="Ex: backup-restauracao-procedimento">
+          </div>
+          <div style="flex: 1;">
+            <label>Departamento</label>
+            <select id="new-doc-dept" class="change-summary-input" style="width:100%;">
+              <!-- Preenchido via API -->
+            </select>
+          </div>
+        </div>
+        <div>
+          <label>Categoria</label>
+          <select id="new-doc-cat" class="change-summary-input" style="width:100%;">
+            <!-- Preenchido via API -->
+          </select>
+        </div>
+        <div>
+          <label>Descrição Sumária</label>
+          <input type="text" id="new-doc-desc" class="change-summary-input" style="width:100%;" placeholder="Finalidade e escopo operacional...">
+        </div>
+        <div>
+          <label>Tags</label>
+          <input type="text" id="new-doc-tags" class="change-summary-input" style="width:100%;" placeholder="TI, Segurança, Backup, ISO">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" onclick="app.closeNewDocModal()">Cancelar</button>
+        <button class="btn btn-primary btn-sm" onclick="app.confirmCreateNewDoc()">Criar Rascunho</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Importador de DOCX -->
+  <div class="modal-overlay" id="modal-import-docx">
+    <div class="modal-box" style="max-width: 720px;">
+      <div class="modal-header">
+        <h3>Pipeline de Importação DOCX</h3>
+        <button class="btn btn-ghost btn-sm" onclick="app.closeImportModal()">✕</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <p style="font-size: 0.84rem; color: var(--notion-text-muted);">
+          Migre procedimentos e manuais em formato Word DOCX do acervo legado. O arquivo original é armazenado com integridade SHA-256 e um rascunho Markdown é gerado para revisão humana.
+        </p>
+
+        <div style="border: 1px dashed var(--notion-border-strong); border-radius: 8px; padding: 20px; text-align: center; background: var(--notion-sidebar);">
+          <input type="file" id="docx-file-input" accept=".docx" style="display: none;" onchange="app.handleDocxFileSelected(this)">
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('docx-file-input').click()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Selecionar Arquivo DOCX</span>
+          </button>
+          <div id="docx-selected-name" style="margin-top: 8px; font-size: 0.82rem; font-weight:500; color: var(--notion-text);">Nenhum arquivo selecionado</div>
+          <div id="docx-file-meta" style="margin-top: 4px; font-size: 0.72rem; color: var(--notion-text-muted); font-family: var(--font-mono); display: none;"></div>
+        </div>
+
+        <!-- Campos de Destino -->
+        <div style="display: flex; gap: 12px;">
+          <div style="flex: 2;">
+            <label>Título Oficial do Documento</label>
+            <input type="text" id="docx-target-title" class="change-summary-input" style="width: 100%;" placeholder="Título sugerido...">
+          </div>
+          <div style="flex: 1;">
+            <label>Slug / Identificador</label>
+            <input type="text" id="docx-target-slug" class="change-summary-input" style="width: 100%;" placeholder="slug-do-documento">
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 12px;">
+          <div style="flex: 1;">
+            <label>Departamento de Destino</label>
+            <select id="docx-target-dept" class="change-summary-input" style="width: 100%;"></select>
+          </div>
+          <div style="flex: 1;">
+            <label>Sistema / Categoria</label>
+            <select id="docx-target-cat" class="change-summary-input" style="width: 100%;"></select>
+          </div>
+        </div>
+
+        <!-- Prévia do Conteúdo Extraído -->
+        <div id="docx-preview-box" style="display: none; border: 1px solid var(--notion-border); border-radius: 6px; padding: 12px; max-height: 220px; overflow-y: auto; background: #fafafa;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 6px;">
+            <h4 style="font-size: 0.78rem; text-transform: uppercase; color: var(--notion-text-muted);">Prévia do Conteúdo em Markdown:</h4>
+            <span style="font-size: 0.7rem; color: var(--tag-green-text); background: var(--tag-green-bg); padding: 1px 6px; border-radius: 4px;">Conversão Concluída</span>
+          </div>
+          <ul id="docx-warnings-list" style="font-size: 0.75rem; color: var(--tag-orange-text); margin-bottom: 8px; padding-left: 18px;"></ul>
+          <pre id="docx-preview-text" style="font-family: var(--font-mono); font-size: 0.76rem; white-space: pre-wrap; line-height: 1.5; color: var(--notion-text);"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" onclick="app.closeImportModal()">Cancelar</button>
+        <button class="btn btn-primary btn-sm" id="btn-confirm-import" disabled onclick="app.confirmDocxImport()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="20 6 9 17 4 12"/></svg>
+          <span>Criar Rascunho para Revisão</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Trilha de Auditoria -->
+  <div class="modal-overlay" id="modal-audit">
+    <div class="modal-box" style="max-width: 760px;">
+      <div class="modal-header">
+        <h3>Trilha de Auditoria Imutável</h3>
+        <button class="btn btn-ghost btn-sm" onclick="app.closeAuditModal()">✕</button>
+      </div>
+      <div class="modal-body" style="max-height: 480px; overflow-y: auto;">
+        <table class="doc-table-list" style="width: 100%;">
+          <thead>
+            <tr style="border-bottom: 1px solid var(--notion-border); font-size: 0.75rem; text-transform: uppercase; color: var(--notion-text-light);">
+              <th style="padding: 8px; text-align: left;">Data/Hora</th>
+              <th style="padding: 8px; text-align: left;">Usuário</th>
+              <th style="padding: 8px; text-align: left;">Ação</th>
+              <th style="padding: 8px; text-align: left;">Documento</th>
+              <th style="padding: 8px; text-align: left;">Detalhes</th>
+            </tr>
+          </thead>
+          <tbody id="audit-table-body" style="font-size: 0.82rem;">
+            <!-- Preenchido via API -->
+          </tbody>
+        </table>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" onclick="app.closeAuditModal()">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       TELA DE LOGIN CORPORATIVO (OPÇÃO A)
+       ====================================================================== -->
+  <div class="login-screen-overlay" id="app-login-screen">
+    <div class="login-card-container">
+      <div class="login-card">
+        <div class="login-header">
+          <div class="login-brand">
+            <img src="/static/brand/ds-conhecimento-horizontal.svg" alt="DS Conhecimento" class="login-brand-logo" />
+          </div>
+        </div>
+
+        <form id="login-form" onsubmit="app.handleLoginFormSubmit(event)">
+          <div id="login-error-alert" class="login-alert-danger" style="display: none;"></div>
+
+          <div class="login-input-group">
+            <label for="login-username" class="login-label">Usuário ou E-mail Corporativo</label>
+            <div class="login-input-wrapper">
+              <svg class="login-input-icon" width="16" height="16" style="width:16px; height:16px; min-width:16px; flex-shrink:0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/></svg>
+              <input type="text" id="login-username" class="login-input" placeholder="ex: admin ou mariana.costa" required autocomplete="username" />
+            </div>
+          </div>
+
+          <div class="login-input-group">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <label for="login-password" class="login-label">Senha de Acesso</label>
+            </div>
+            <div class="login-input-wrapper">
+              <svg class="login-input-icon" width="16" height="16" style="width:16px; height:16px; min-width:16px; flex-shrink:0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <input type="password" id="login-password" class="login-input" placeholder="••••••••" required autocomplete="current-password" />
+              <button type="button" class="login-toggle-pwd" onclick="app.toggleLoginPasswordVisibility()" title="Exibir/ocultar senha">
+                <svg id="pwd-icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn-login-submit" id="btn-login-submit">
+            <span>Entrar</span>
+          </button>
+        </form>
+
+        <div class="login-demo-section">
+          <div class="login-demo-title">Perfis Pré-Configurados para Homologação:</div>
+          <div class="login-demo-grid">
+            <button type="button" class="login-demo-chip" onclick="app.quickFillLogin('admin', 'Administrador Geral')">
+              <span class="chip-role-badge badge-admin">Admin</span>
+              <span class="chip-name">Carlos Silva</span>
+            </button>
+            <button type="button" class="login-demo-chip" onclick="app.quickFillLogin('mariana.costa', 'Gestora TI')">
+              <span class="chip-role-badge badge-ti">TI</span>
+              <span class="chip-name">Mariana Costa</span>
+            </button>
+            <button type="button" class="login-demo-chip" onclick="app.quickFillLogin('fernanda.souza', 'Gestora RH')">
+              <span class="chip-role-badge badge-rh">RH</span>
+              <span class="chip-name">Fernanda Souza</span>
+            </button>
+            <button type="button" class="login-demo-chip" onclick="app.quickFillLogin('joao.santos', 'Leitor Geral')">
+              <span class="chip-role-badge badge-log">Leitor</span>
+              <span class="chip-name">João Santos</span>
+            </button>
+          </div>
+          <div class="login-demo-hint">Senha padrão de demonstração: <code>Demo1234!</code></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/vendor/tiptap.bundle.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

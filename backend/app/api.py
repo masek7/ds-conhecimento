@@ -1,0 +1,1013 @@
+from typing import Optional, List
+import shutil
+from pathlib import Path
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from sqlalchemy import or_, text
+
+from app.core.database import get_db
+from app.core.security import verify_password, create_access_token, decode_access_token
+from app.models.entities import (
+    User, Department, Category, Document, DocumentVersion,
+    Comment, Tag, AuditLog, DocumentPermission, UserRoleAssignment, Role, Media
+)
+from app.modules.permissions.service import check_document_access, get_user_effective_permissions
+from app.modules.importer.service import (
+    extract_docx_content, calculate_sha256,
+    STORAGE_TEMP_DIR, STORAGE_ORIGINALS_DIR, STORAGE_MEDIA_DIR
+)
+from app.modules.export.pdf_service import generate_document_pdf
+
+api_router = APIRouter(prefix="/api")
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    auth_header = request.headers.get("Authorization")
+    token = None
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+
+    if not token:
+        token = request.cookies.get("ds_auth_token")
+
+    if token:
+        payload = decode_access_token(token)
+        if payload and "sub" in payload:
+            user = db.query(User).filter_by(username=payload["sub"], is_active=True).first()
+            if user:
+                return user
+
+    raise HTTPException(
+        status_code=401,
+        detail="Sessão não autenticada. Faça login para continuar.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+# Schemas
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+class SwitchUserRequest(BaseModel):
+    username: str
+
+class CreateDocumentRequest(BaseModel):
+    title: str
+    slug: str
+    description: Optional[str] = None
+    department_id: str
+    category_id: Optional[str] = None
+    content_markdown: str
+    tags: Optional[List[str]] = []
+
+class SaveDraftRequest(BaseModel):
+    title: Optional[str] = None
+    content_markdown: str
+    change_summary: Optional[str] = "Alteração de rascunho"
+    expected_version: Optional[int] = None
+
+class TransitionRequest(BaseModel):
+    target_status: str  # draft, in_review, published, archived
+
+class AddCommentRequest(BaseModel):
+    body: str
+    version_id: Optional[str] = None
+    anchor_data: Optional[dict] = None
+
+class DocxImportRequest(BaseModel):
+    filename: str
+    content_sample: str
+
+class DocxConfirmRequest(BaseModel):
+    file_token: str
+    title: str
+    slug: str
+    department_id: str
+    category_id: Optional[str] = None
+    content_markdown: str
+    change_summary: Optional[str] = "Importação do acervo original em DOCX"
+    tags: Optional[List[str]] = []
+
+# 1. Autenticação e Perfis
+@api_router.get("/health")
+def health_check(db: Session = Depends(get_db)):
+    """
+    Endpoint de verificação de integridade operacional (Healthcheck) para Docker, Kubernetes e monitoramento.
+    """
+    try:
+        db.execute(text("SELECT 1"))
+        db_status = "connected"
+    except Exception as e:
+        db_status = f"unhealthy: {str(e)}"
+
+    return {
+        "status": "healthy" if db_status == "connected" else "degraded",
+        "service": "ds-conhecimento",
+        "database": db_status
+    }
+
+@api_router.post("/auth/login")
+def login(req: LoginRequest, db: Session = Depends(get_db), response: Response = None):
+    identifier = req.username.strip()
+    user = db.query(User).filter(
+        or_(User.username == identifier, User.email == identifier)
+    ).first()
+
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(
+            status_code=401,
+            detail="Credenciais inválidas. Verifique usuário/e-mail e senha corporativa."
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso bloqueado. Conta inativa junto à governança corporativa."
+        )
+
+    token = create_access_token({"sub": user.username, "uid": user.id})
+    perms = get_user_effective_permissions(user, db)
+    user_depts = [m.department.name for m in user.departments if m.department]
+
+    if response:
+        response.set_cookie(
+            key="ds_auth_token",
+            value=token,
+            httponly=True,
+            samesite="lax",
+            max_age=86400 * 7
+        )
+
+    # Auditoria de login resiliente
+    try:
+        audit = AuditLog(
+            action="auth.login",
+            target_type="User",
+            target_id=user.id,
+            actor_user_id=user.id,
+            details={"username": user.username, "display_name": user.display_name}
+        )
+        db.add(audit)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "display_name": user.display_name,
+            "email": user.email,
+            "departments": user_depts,
+            "is_admin": perms["is_admin"],
+            "global_roles": perms["global_roles"],
+            "department_roles": perms["department_roles"]
+        }
+    }
+
+@api_router.post("/auth/logout")
+def logout(user: User = Depends(get_current_user), db: Session = Depends(get_db), response: Response = None):
+    try:
+        audit = AuditLog(
+            action="auth.logout",
+            target_type="User",
+            target_id=user.id,
+            actor_user_id=user.id,
+            details={"username": user.username}
+        )
+        db.add(audit)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+    if response:
+        response.delete_cookie("ds_auth_token")
+
+    return {"message": "Sessão encerrada com sucesso."}
+
+@api_router.get("/auth/current-user")
+def current_user_info(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    perms = get_user_effective_permissions(user, db)
+    user_depts = [m.department.name for m in user.departments if m.department]
+    return {
+        "id": user.id,
+        "username": user.username,
+        "display_name": user.display_name,
+        "email": user.email,
+        "departments": user_depts,
+        "is_admin": perms["is_admin"],
+        "global_roles": perms["global_roles"],
+        "department_roles": perms["department_roles"]
+    }
+
+@api_router.get("/auth/users")
+def list_users(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    users = db.query(User).all()
+    results = []
+    for u in users:
+        perms = get_user_effective_permissions(u, db)
+        results.append({
+            "username": u.username,
+            "display_name": u.display_name,
+            "email": u.email,
+            "is_current": u.username == user.username,
+            "global_roles": perms["global_roles"],
+            "departments": [m.department.name for m in u.departments if m.department]
+        })
+    return results
+
+@api_router.post("/auth/switch-user")
+def switch_user(req: SwitchUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db), response: Response = None):
+    perms = get_user_effective_permissions(current_user, db)
+    if not perms["is_admin"]:
+        raise HTTPException(status_code=403, detail="Apenas administradores podem simular outros perfis.")
+
+    target_user = db.query(User).filter_by(username=req.username).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+
+    new_token = create_access_token({"sub": target_user.username, "uid": target_user.id})
+    target_perms = get_user_effective_permissions(target_user, db)
+    user_depts = [m.department.name for m in target_user.departments if m.department]
+
+    if response:
+        response.set_cookie(
+            key="ds_auth_token",
+            value=new_token,
+            httponly=True,
+            samesite="lax",
+            max_age=86400 * 7
+        )
+
+    try:
+        audit = AuditLog(
+            action="auth.switch_user",
+            target_type="User",
+            target_id=target_user.id,
+            actor_user_id=current_user.id,
+            details={"impersonated_username": target_user.username}
+        )
+        db.add(audit)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+    return {
+        "access_token": new_token,
+        "token_type": "bearer",
+        "message": f"Perfil alternado para {target_user.display_name}",
+        "user": {
+            "id": target_user.id,
+            "username": target_user.username,
+            "display_name": target_user.display_name,
+            "email": target_user.email,
+            "departments": user_depts,
+            "is_admin": target_perms["is_admin"],
+            "global_roles": target_perms["global_roles"],
+            "department_roles": target_perms["department_roles"]
+        }
+    }
+
+# 2. Departamentos e Categorias
+@api_router.get("/departments")
+def list_departments(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    perms_info = get_user_effective_permissions(user, db)
+    is_admin = perms_info["is_admin"]
+    user_dept_ids = [m.department_id for m in user.departments]
+    dept_roles = perms_info["department_roles"]
+
+    depts = db.query(Department).filter_by(is_active=True).all()
+    results = []
+    for d in depts:
+        has_dept_perm = (
+            is_admin or
+            d.id in dept_roles or
+            d.id in user_dept_ids
+        )
+        all_docs = db.query(Document).filter_by(department_id=d.id).all()
+        accessible_docs = [doc for doc in all_docs if check_document_access(user, doc, "view", db)]
+
+        # Filtra departamentos onde o usuário não tem nenhuma permissão atribuída nem documentos acessíveis
+        if not has_dept_perm and len(accessible_docs) == 0:
+            continue
+
+        results.append({
+            "id": d.id,
+            "name": d.name,
+            "slug": d.slug,
+            "description": d.description,
+            "document_count": len(accessible_docs),
+            "total_documents": len(all_docs)
+        })
+    return results
+
+@api_router.get("/navigation/tree")
+def get_navigation_tree(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """
+    Retorna a árvore hierárquica em cascata (Departamento -> Sistema/Categoria -> Documentos)
+    estritamente filtrada pelas permissões do usuário logado.
+    """
+    perms_info = get_user_effective_permissions(user, db)
+    is_admin = perms_info["is_admin"]
+    user_dept_ids = [m.department_id for m in user.departments]
+    dept_roles = perms_info["department_roles"]
+
+    depts = db.query(Department).filter_by(is_active=True).order_by(Department.name).all()
+    tree = []
+
+    for d in depts:
+        has_dept_perm = (
+            is_admin or
+            d.id in dept_roles or
+            d.id in user_dept_ids
+        )
+        all_docs = db.query(Document).filter_by(department_id=d.id).all()
+        accessible_docs = [doc for doc in all_docs if check_document_access(user, doc, "view", db)]
+
+        if not has_dept_perm and len(accessible_docs) == 0:
+            continue
+
+        # Categorias vinculadas a este departamento (ou globais)
+        categories = db.query(Category).filter(
+            or_(Category.department_id == d.id, Category.department_id.is_(None))
+        ).order_by(Category.name).all()
+
+        cat_nodes = []
+        uncategorized_docs = [doc for doc in accessible_docs if not doc.category_id]
+
+        for c in categories:
+            cat_docs = [doc for doc in accessible_docs if doc.category_id == c.id]
+            # Se for categoria global e não tiver documentos neste departamento, não exibe sob este departamento
+            if c.department_id is None and len(cat_docs) == 0:
+                continue
+
+            doc_items = []
+            for doc in cat_docs:
+                ver_num = "v1"
+                if doc.published_version_id:
+                    pv = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+                    if pv:
+                        ver_num = f"v{pv.version_number}"
+                else:
+                    lv = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+                    if lv:
+                        ver_num = f"v{lv.version_number}"
+
+                doc_items.append({
+                    "id": doc.id,
+                    "title": doc.title,
+                    "slug": doc.slug,
+                    "status": doc.status,
+                    "version": ver_num,
+                    "department_slug": d.slug
+                })
+
+            # Inclui categoria se ela tiver documentos ou se o usuário tiver papel de gestão/edição no departamento
+            if len(doc_items) > 0 or has_dept_perm:
+                cat_nodes.append({
+                    "id": c.id,
+                    "name": c.name,
+                    "slug": c.slug,
+                    "is_global": c.department_id is None,
+                    "document_count": len(doc_items),
+                    "documents": doc_items
+                })
+
+        if uncategorized_docs:
+            cat_nodes.append({
+                "id": "uncategorized",
+                "name": "Outros Procedimentos",
+                "slug": "outros",
+                "is_global": False,
+                "document_count": len(uncategorized_docs),
+                "documents": [{
+                    "id": doc.id,
+                    "title": doc.title,
+                    "slug": doc.slug,
+                    "status": doc.status,
+                    "version": "v1",
+                    "department_slug": d.slug
+                } for doc in uncategorized_docs]
+            })
+
+        tree.append({
+            "id": d.id,
+            "name": d.name,
+            "slug": d.slug,
+            "document_count": len(accessible_docs),
+            "categories": cat_nodes
+        })
+
+    return tree
+
+@api_router.get("/categories")
+def list_categories(dept_slug: Optional[str] = None, db: Session = Depends(get_db)):
+    query = db.query(Category)
+    if dept_slug:
+        dept = db.query(Department).filter_by(slug=dept_slug).first()
+        if dept:
+            query = query.filter(or_(Category.department_id == dept.id, Category.department_id.is_(None)))
+    cats = query.all()
+    return [{
+        "id": c.id,
+        "name": c.name,
+        "slug": c.slug,
+        "is_global": c.department_id is None,
+        "department_id": c.department_id,
+        "department_name": c.department.name if c.department else "Global"
+    } for c in cats]
+
+# 3. Documentos
+@api_router.get("/documents")
+def list_documents(
+    dept: Optional[str] = None,
+    cat: Optional[str] = None,
+    status: Optional[str] = None,
+    search: Optional[str] = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    query = db.query(Document)
+    if dept:
+        d = db.query(Department).filter_by(slug=dept).first()
+        if d:
+            query = query.filter(Document.department_id == d.id)
+    if cat:
+        c = db.query(Category).filter_by(slug=cat).first()
+        if c:
+            query = query.filter(Document.category_id == c.id)
+    if status:
+        query = query.filter(Document.status == status)
+
+    all_docs = query.order_by(Document.updated_at.desc()).all()
+
+    # Aplicação da regra estrita de autorização no backend
+    filtered = []
+    for doc in all_docs:
+        if not check_document_access(user, doc, "view", db):
+            continue
+
+        if search:
+            s_lower = search.lower()
+            in_title = s_lower in doc.title.lower()
+            in_desc = doc.description and s_lower in doc.description.lower()
+            in_tags = any(s_lower in t.name.lower() for t in doc.tags)
+            if not (in_title or in_desc or in_tags):
+                continue
+
+        # Última versão publicada ou mais recente
+        pub_ver = None
+        if doc.published_version_id:
+            pub_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+        latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+
+        can_edit = check_document_access(user, doc, "edit", db)
+        can_publish = check_document_access(user, doc, "publish", db)
+
+        filtered.append({
+            "id": doc.id,
+            "title": doc.title,
+            "slug": doc.slug,
+            "description": doc.description,
+            "status": doc.status,
+            "department_name": doc.department.name if doc.department else "",
+            "department_slug": doc.department.slug if doc.department else "",
+            "category_name": doc.category.name if doc.category else "Sem categoria",
+            "published_version_number": pub_ver.version_number if pub_ver else None,
+            "latest_version_number": latest_ver.version_number if latest_ver else 1,
+            "updated_at": doc.updated_at.strftime("%d/%m/%Y %H:%M") if doc.updated_at else "",
+            "tags": [t.name for t in doc.tags],
+            "can_edit": can_edit,
+            "can_publish": can_publish
+        })
+
+    return filtered
+
+@api_router.get("/documents/{dept_slug}/{doc_slug}")
+def get_document_details(
+    dept_slug: str,
+    doc_slug: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    dept = db.query(Department).filter_by(slug=dept_slug).first()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Departamento não encontrado")
+
+    doc = db.query(Document).filter_by(department_id=dept.id, slug=doc_slug).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+    if not check_document_access(user, doc, "view", db):
+        raise HTTPException(status_code=403, detail="Acesso negado a este documento")
+
+    # Obter versão exibida:
+    # Se usuário for Leitor comum, SEMPRE exibe versão publicada. Se for editor/admin, exibe mais recente
+    perms = get_user_effective_permissions(user, db)
+    can_edit = check_document_access(user, doc, "edit", db)
+    can_publish = check_document_access(user, doc, "publish", db)
+
+    latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+    pub_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first() if doc.published_version_id else None
+
+    active_ver = pub_ver if (not can_edit and pub_ver) else (latest_ver or pub_ver)
+
+    versions = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).all()
+    comments = db.query(Comment).filter_by(document_id=doc.id).order_by(Comment.created_at.desc()).all()
+
+    return {
+        "id": doc.id,
+        "title": doc.title,
+        "slug": doc.slug,
+        "description": doc.description,
+        "status": doc.status,
+        "department": {
+            "id": dept.id,
+            "name": dept.name,
+            "slug": dept.slug
+        },
+        "category": {
+            "id": doc.category.id if doc.category else None,
+            "name": doc.category.name if doc.category else "Geral",
+            "slug": doc.category.slug if doc.category else "geral"
+        },
+        "owner": doc.owner.display_name if doc.owner else "Sistema",
+        "current_version": {
+            "id": active_ver.id if active_ver else None,
+            "version_number": active_ver.version_number if active_ver else 1,
+            "title_snapshot": active_ver.title_snapshot if active_ver else doc.title,
+            "content_markdown": active_ver.content_markdown if active_ver else "",
+            "change_summary": active_ver.change_summary if active_ver else "",
+            "created_at": active_ver.created_at.strftime("%d/%m/%Y às %H:%M") if active_ver else "",
+            "is_published": active_ver.id == doc.published_version_id if active_ver else False
+        },
+        "versions": [{
+            "id": v.id,
+            "version_number": v.version_number,
+            "change_summary": v.change_summary,
+            "created_by": v.creator.display_name if v.creator else "Usuário",
+            "created_at": v.created_at.strftime("%d/%m/%Y %H:%M"),
+            "is_published": v.id == doc.published_version_id
+        } for v in versions],
+        "comments": [{
+            "id": c.id,
+            "body": c.body,
+            "author": c.author.display_name if c.author else "Anônimo",
+            "is_resolved": c.is_resolved,
+            "anchor_data": c.anchor_data,
+            "is_anchor_outdated": c.is_anchor_outdated,
+            "created_at": c.created_at.strftime("%d/%m/%Y %H:%M")
+        } for c in comments],
+        "tags": [t.name for t in doc.tags],
+        "can_edit": can_edit,
+        "can_publish": can_publish
+    }
+
+@api_router.get("/documents/{doc_id}/version/{version_number}")
+def get_specific_version(
+    doc_id: str,
+    version_number: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc or not check_document_access(user, doc, "view", db):
+        raise HTTPException(status_code=403, detail="Acesso não autorizado")
+
+    ver = db.query(DocumentVersion).filter_by(document_id=doc_id, version_number=version_number).first()
+    if not ver:
+        raise HTTPException(status_code=404, detail="Versão não encontrada")
+
+    return {
+        "version_number": ver.version_number,
+        "content_markdown": ver.content_markdown,
+        "title_snapshot": ver.title_snapshot,
+        "change_summary": ver.change_summary,
+        "created_at": ver.created_at.strftime("%d/%m/%Y %H:%M"),
+        "created_by": ver.creator.display_name if ver.creator else "Sistema",
+        "is_published": ver.id == doc.published_version_id
+    }
+
+@api_router.get("/documents/{dept_slug}/{doc_slug}/export/pdf")
+def export_document_pdf(
+    dept_slug: str,
+    doc_slug: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Exporta o documento oficial para PDF de alta fidelidade institucional
+    com marca d'água corporativa, cabeçalho e rodapé em dois passos.
+    """
+    dept = db.query(Department).filter_by(slug=dept_slug).first()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Departamento não encontrado")
+
+    doc = db.query(Document).filter_by(department_id=dept.id, slug=doc_slug).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+    if not check_document_access(user, doc, "view", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para visualizar ou exportar este documento")
+
+    active_ver = None
+    if doc.published_version_id:
+        active_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+    if not active_ver:
+        active_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+
+    if not active_ver:
+        raise HTTPException(status_code=404, detail="Nenhuma versão disponível para exportação")
+
+    pdf_bytes = generate_document_pdf(
+        doc=doc,
+        version=active_ver,
+        department=dept,
+        category=doc.category,
+        db_session=db
+    )
+
+    filename = f"{doc.slug}-v{active_ver.version_number}.pdf"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"'
+    }
+
+    # Auditoria
+    audit = AuditLog(
+        actor_user_id=user.id,
+        action="DOCUMENT_EXPORT_PDF",
+        target_type="document",
+        target_id=doc.id,
+        details={"version": active_ver.version_number, "filename": filename}
+    )
+    db.add(audit)
+    db.commit()
+
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+
+@api_router.post("/documents")
+def create_document(
+    req: CreateDocumentRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    dept = db.query(Department).filter_by(id=req.department_id).first()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Departamento não encontrado")
+
+    # Verifica se já existe slug no departamento
+    existing = db.query(Document).filter_by(department_id=dept.id, slug=req.slug).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Já existe um documento com este slug neste departamento.")
+
+    new_doc = Document(
+        title=req.title,
+        slug=req.slug,
+        description=req.description,
+        department_id=dept.id,
+        category_id=req.category_id,
+        owner_user_id=user.id,
+        status="draft"
+    )
+
+    if req.tags:
+        for t_name in req.tags:
+            tag = db.query(Tag).filter_by(name=t_name).first()
+            if not tag:
+                tag = Tag(name=t_name, slug=t_name.lower().replace(" ", "-"))
+                db.add(tag)
+            new_doc.tags.append(tag)
+
+    db.add(new_doc)
+    db.flush()
+
+    v1 = DocumentVersion(
+        document_id=new_doc.id,
+        version_number=1,
+        title_snapshot=new_doc.title,
+        content_markdown=req.content_markdown,
+        change_summary="Criação inicial do rascunho",
+        created_by=user.id
+    )
+    db.add(v1)
+
+    # Auditoria
+    audit = AuditLog(
+        actor_user_id=user.id,
+        action="DOCUMENT_CREATE",
+        target_type="document",
+        target_id=new_doc.id,
+        details={"title": new_doc.title, "slug": new_doc.slug, "dept": dept.slug}
+    )
+    db.add(audit)
+    db.commit()
+
+    return {"message": "Documento criado com sucesso!", "slug": new_doc.slug, "dept_slug": dept.slug}
+
+@api_router.put("/documents/{doc_id}/save-draft")
+def save_document_draft(
+    doc_id: str,
+    req: SaveDraftRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para editar este documento")
+
+    latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+
+    # Controle de Concorrência Otimista (ADR-001/005)
+    if req.expected_version and latest_ver and latest_ver.version_number != req.expected_version:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Conflito de concorrência: o documento foi atualizado para a versão {latest_ver.version_number}. Recarregue antes de salvar."
+        )
+
+    next_ver_num = (latest_ver.version_number + 1) if latest_ver else 1
+
+    if req.title:
+        doc.title = req.title
+
+    new_ver = DocumentVersion(
+        document_id=doc.id,
+        version_number=next_ver_num,
+        title_snapshot=doc.title,
+        content_markdown=req.content_markdown,
+        change_summary=req.change_summary or f"Nova versão de trabalho (v{next_ver_num})",
+        created_by=user.id
+    )
+    db.add(new_ver)
+
+    audit = AuditLog(
+        actor_user_id=user.id,
+        action="DOCUMENT_EDIT",
+        target_type="document",
+        target_id=doc.id,
+        details={"version_created": next_ver_num, "change_summary": req.change_summary}
+    )
+    db.add(audit)
+    db.commit()
+
+    return {
+        "message": f"Versão {next_ver_num} salva com sucesso!",
+        "version_number": next_ver_num,
+        "status": doc.status
+    }
+
+@api_router.post("/documents/{doc_id}/transition")
+def transition_document(
+    doc_id: str,
+    req: TransitionRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+    target = req.target_status
+    if target == "published":
+        if not check_document_access(user, doc, "publish", db):
+            raise HTTPException(status_code=403, detail="Você não tem permissão para publicar este documento")
+        latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+        if not latest_ver:
+            raise HTTPException(status_code=400, detail="Documento sem versões registradas")
+        doc.published_version_id = latest_ver.id
+        doc.status = "published"
+        action_name = "DOCUMENT_PUBLISH"
+    elif target == "in_review":
+        if not check_document_access(user, doc, "edit", db):
+            raise HTTPException(status_code=403, detail="Sem permissão para submeter revisão")
+        doc.status = "in_review"
+        action_name = "DOCUMENT_SUBMIT_REVIEW"
+    elif target == "draft":
+        if not check_document_access(user, doc, "edit", db):
+            raise HTTPException(status_code=403, detail="Sem permissão para reabrir rascunho")
+        doc.status = "draft"
+        action_name = "DOCUMENT_REOPEN_DRAFT"
+    elif target == "archived":
+        if not check_document_access(user, doc, "publish", db):
+            raise HTTPException(status_code=403, detail="Sem permissão para arquivar")
+        doc.status = "archived"
+        action_name = "DOCUMENT_ARCHIVE"
+    else:
+        raise HTTPException(status_code=400, detail="Status inválido")
+
+    audit = AuditLog(
+        actor_user_id=user.id,
+        action=action_name,
+        target_type="document",
+        target_id=doc.id,
+        details={"new_status": doc.status, "published_version_id": doc.published_version_id}
+    )
+    db.add(audit)
+    db.commit()
+
+    return {"message": f"Documento alterado para status '{doc.status}'", "status": doc.status}
+
+@api_router.post("/documents/{doc_id}/comments")
+def add_comment(
+    doc_id: str,
+    req: AddCommentRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc or not check_document_access(user, doc, "view", db):
+        raise HTTPException(status_code=403, detail="Acesso não autorizado")
+
+    new_comment = Comment(
+        document_id=doc.id,
+        version_id=req.version_id,
+        author_id=user.id,
+        body=req.body,
+        anchor_data=req.anchor_data
+    )
+    db.add(new_comment)
+    db.commit()
+
+    return {
+        "message": "Comentário adicionado com sucesso!",
+        "comment_id": new_comment.id,
+        "author": user.display_name,
+        "body": new_comment.body
+    }
+
+@api_router.post("/comments/{comment_id}/resolve")
+def resolve_comment(
+    comment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    comment = db.query(Comment).filter_by(id=comment_id).first()
+    if not comment:
+        raise HTTPException(status_code=404, detail="Comentário não encontrado")
+
+    comment.is_resolved = not comment.is_resolved
+    if comment.is_resolved:
+        comment.resolved_by = user.id
+    else:
+        comment.resolved_by = None
+
+    db.commit()
+    return {"message": "Status do comentário atualizado", "is_resolved": comment.is_resolved}
+
+# 4. Pipeline Real de Importação de DOCX (Preservação do Original + Conversão para Markdown)
+@api_router.post("/imports/docx-upload")
+def docx_upload(
+    file: UploadFile = File(...)
+):
+    """
+    Recebe o arquivo DOCX original, calcula SHA-256, extrai imagens embutidas para o storage,
+    e converte títulos, parágrafos, listas e tabelas em Markdown canônico.
+    """
+    if not file.filename.lower().endswith(".docx"):
+        raise HTTPException(status_code=400, detail="Formato inválido. Apenas arquivos Word (.docx) são aceitos.")
+
+    if hasattr(file, "file"):
+        contents = file.file.read()
+    else:
+        contents = file.read()
+    max_bytes = 50 * 1024 * 1024  # 50MB conforme ADR-005
+    if len(contents) > max_bytes:
+        raise HTTPException(status_code=413, detail="O arquivo excede o limite máximo permitido de 50MB.")
+
+    extracted = extract_docx_content(contents, file.filename)
+    return extracted
+
+@api_router.post("/imports/docx-confirm")
+def docx_confirm(
+    req: DocxConfirmRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Consolida o rascunho importado, armazena o DOCX original em definitivo e vincula metadados.
+    """
+    # 1. Valida departamento
+    dept = db.query(Department).filter_by(id=req.department_id).first()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Departamento de destino não encontrado")
+
+    # 2. Valida duplicidade de slug no departamento (ADR-005)
+    existing = db.query(Document).filter_by(department_id=dept.id, slug=req.slug).first()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Já existe um documento com o slug '{req.slug}' no departamento {dept.name}")
+
+    # 3. Localiza arquivo temporário
+    temp_file = STORAGE_TEMP_DIR / f"{req.file_token}.docx"
+    if not temp_file.exists():
+        raise HTTPException(status_code=404, detail="Arquivo original temporário expirou ou não foi encontrado")
+
+    with open(temp_file, "rb") as f:
+        file_bytes = f.read()
+
+    sha256 = calculate_sha256(file_bytes)
+    size_bytes = len(file_bytes)
+
+    # 4. Cria Documento (Rascunho inicial obrigatório conforme context.md)
+    doc = Document(
+        title=req.title,
+        slug=req.slug,
+        department_id=dept.id,
+        category_id=req.category_id if req.category_id else None,
+        owner_user_id=user.id,
+        status="draft"
+    )
+    db.add(doc)
+    db.flush()
+
+    # 5. Move arquivo original para o storage permanente
+    final_filename = f"{doc.id}_{req.file_token}.docx"
+    final_path = STORAGE_ORIGINALS_DIR / final_filename
+    shutil.move(str(temp_file), str(final_path))
+
+    # 6. Cria Versão 1 (Snapshot imutável)
+    v1 = DocumentVersion(
+        document_id=doc.id,
+        version_number=1,
+        title_snapshot=doc.title,
+        content_markdown=req.content_markdown,
+        change_summary=req.change_summary or "Importação do acervo original em DOCX",
+        created_by=user.id
+    )
+    db.add(v1)
+    db.flush()
+
+    # 7. Registra arquivo DOCX original na tabela Media
+    media_entry = Media(
+        document_id=doc.id,
+        created_in_version_id=v1.id,
+        uploaded_by=user.id,
+        original_filename=f"{req.slug}.docx",
+        storage_key=str(final_filename),
+        mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        size_bytes=size_bytes,
+        sha256=sha256
+    )
+    db.add(media_entry)
+
+    # 8. Trilha de auditoria
+    audit = AuditLog(
+        actor_user_id=user.id,
+        action="DOCUMENT_IMPORT_DOCX",
+        target_type="document",
+        target_id=doc.id,
+        details={
+            "original_filename": f"{req.slug}.docx",
+            "sha256": sha256,
+            "size_bytes": size_bytes,
+            "department": dept.name
+        }
+    )
+    db.add(audit)
+    db.commit()
+
+    return {
+        "message": "Manual importado com sucesso como rascunho!",
+        "document_id": doc.id,
+        "title": doc.title,
+        "slug": doc.slug,
+        "department_slug": dept.slug
+    }
+
+@api_router.get("/media/{media_id}")
+def serve_media(media_id: str):
+    # Procura na pasta de media por UUID com extensão
+    for f in STORAGE_MEDIA_DIR.glob(f"{media_id}*"):
+        return FileResponse(path=str(f))
+    raise HTTPException(status_code=404, detail="Mídia não encontrada")
+
+# Rota retrocompatível para testes prévios
+@api_router.post("/imports/docx-preview")
+def docx_preview(req: DocxImportRequest):
+    return {
+        "markdown": f"# {req.filename.replace('.docx', '').title()}\n\n{req.content_sample}",
+        "warnings": ["Importação simulada"],
+        "original_filename": req.filename
+    }
+
+# 5. Auditoria
+@api_router.get("/audit-logs")
+def get_audit_logs(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    perms = get_user_effective_permissions(user, db)
+    if not perms["is_admin"]:
+        raise HTTPException(status_code=403, detail="Apenas administradores podem consultar auditoria global")
+
+    logs = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(50).all()
+    return [{
+        "id": l.id,
+        "action": l.action,
+        "target_type": l.target_type,
+        "target_id": l.target_id,
+        "actor": l.actor_user_id,
+        "details": l.details,
+        "created_at": l.created_at.strftime("%d/%m/%Y %H:%M:%S")
+    } for l in logs]

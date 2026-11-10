@@ -1,0 +1,16 @@
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.venv
+venv
+.pytest_cache
+.git
+.gitignore
+*.db
+backend/storage/temp/*
+backend/storage/originals/*
+backend/storage/media/*
+scratch/
+brain/
+tests/

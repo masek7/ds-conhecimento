@@ -1,0 +1,33 @@
+# =============================================================================
+# DS Conhecimento — Di-Santinni S/A
+# Docker Compose para Implantação On-Premise e Nuvem Privada
+# =============================================================================
+services:
+  ds-conhecimento:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ds-conhecimento:latest
+    container_name: ds-conhecimento-app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - DATABASE_URL=sqlite:////app/data/manuais.db
+      - STORAGE_PATH=/app/data/storage
+      - SECRET_KEY=${SECRET_KEY:-ds-conhecimento-corporate-secret-key-di-santinni-2026}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=480
+    volumes:
+      - ds_conhecimento_data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  ds_conhecimento_data:
+    name: ds_conhecimento_data
+    driver: local

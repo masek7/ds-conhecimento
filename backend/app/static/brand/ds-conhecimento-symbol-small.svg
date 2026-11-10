@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-symbol-small">
+  <title id="title-symbol-small">DS Conhecimento — Símbolo Favicon Dinâmico</title>
+  <style>
+    :root {
+      --symbol-bar: #0F172A;
+      --symbol-accent: #334155;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --symbol-bar: #FFFFFF;
+        --symbol-accent: #CBD5E1;
+      }
+    }
+    .bar { fill: var(--symbol-bar); }
+    .accent { fill: var(--symbol-accent); }
+  </style>
+  <rect class="bar" x="44" y="44" width="46" height="168" rx="6" />
+  <rect class="bar" x="106" y="104" width="46" height="108" rx="6" />
+  <rect class="bar" x="166" y="150" width="46" height="62" rx="6" />
+  <rect class="accent" x="166" y="44" width="46" height="46" rx="6" />
+</svg>

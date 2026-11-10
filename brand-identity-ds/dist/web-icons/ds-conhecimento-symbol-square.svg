@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>DS Conhecimento</title><g transform="translate(-44.03 -44.03) scale(1.344)">
+  <title id="title-symbol">DS Conhecimento — Símbolo Oficial (Matriz em Cascata)</title>
+  <!-- Coluna Mestra / Diretrizes Corporativas (Pilar Base) -->
+  <rect x="48" y="48" width="44" height="160" rx="10" fill="#0F766E" />
+  <!-- Módulo Intermediário / Sistemas & Áreas -->
+  <rect x="106" y="106" width="44" height="102" rx="10" fill="#0F766E" />
+  <!-- Módulo Inferior / Procedimentos & Execução -->
+  <rect x="164" y="150" width="44" height="58" rx="10" fill="#0F766E" />
+  <!-- Quadrante de Foco & Inovação / Manual Homologado -->
+  <rect x="164" y="48" width="44" height="44" rx="10" fill="#14B8A6" />
+</g></svg>

@@ -1,0 +1,48 @@
+{
+  "brand": "DS Conhecimento",
+  "tagline": "Enterprise Knowledge Platform · Di-Santinni",
+  "brief": "Identidade visual aprovada para a plataforma corporativa oficial de gestão de conhecimento, manuais operacionais e governança de procedimentos da Di-Santinni.",
+  "adjectives": [
+    "Estruturado",
+    "Confiável",
+    "Modular",
+    "Moderno",
+    "Institucional"
+  ],
+  "industry": "saas",
+  "mockups": [
+    "website",
+    "app-icon",
+    "favicon-tab",
+    "business-card",
+    "signage",
+    "badge"
+  ],
+  "nav": [
+    "Acervo",
+    "Departamentos",
+    "Procedimentos",
+    "Governança"
+  ],
+  "brand_color": "#0F766E",
+  "tile_color": "#0F172A",
+  "greyscale": false,
+  "final": true,
+  "round": 2,
+  "concepts": [
+    {
+      "name": "DS Conhecimento — Identidade Oficial Aprovada",
+      "symbol": "svg/ds-conhecimento-symbol.svg",
+      "lockup": "svg/ds-conhecimento-horizontal.svg",
+      "stacked": "svg/ds-conhecimento-stacked.svg",
+      "avatar": "svg/ds-conhecimento-symbol-small.svg",
+      "idea": "Estrutura documental e organização modular por níveis (Matriz em Cascata).",
+      "rationale": [
+        "Símbolo construído com 4 módulos com proporção áurea que traduzem a taxonomia em cascata da plataforma (Departamentos > Sistemas > Procedimentos).",
+        "Pilar esquerdo representa a estabilidade da governança corporativa; quadrante superior em Teal Vibrante (#14B8A6) simboliza o foco no procedimento homologado.",
+        "Perfeita compatibilidade com micro-tamanhos (16px e 24px) através de corte vetorial específico com gaps calibrados que não fecham."
+      ]
+    }
+  ],
+  "recommendation": "Conceito B homologado como marca oficial do DS Conhecimento."
+}
