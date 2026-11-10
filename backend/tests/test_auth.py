@@ -41,6 +41,7 @@ def make_request(headers=None, cookies=None):
     scope = {
         "type": "http",
         "headers": raw_headers,
+        "query_string": b"",
     }
     return Request(scope)
 

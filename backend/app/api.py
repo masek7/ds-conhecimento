@@ -38,6 +38,9 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if not token:
         token = request.cookies.get("ds_auth_token")
 
+    if not token and hasattr(request, "scope") and isinstance(request.scope, dict) and "query_string" in request.scope:
+        token = request.query_params.get("token")
+
     if token:
         payload = decode_access_token(token)
         if payload and "sub" in payload:
