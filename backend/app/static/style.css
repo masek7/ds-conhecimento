@@ -2814,3 +2814,304 @@ mark {
   line-height: 1.4;
 }
 
+/* ==========================================================================
+   FASE 7: PAINEL ADMINISTRATIVO & GOVERNANÇA CORPORATIVA
+   ========================================================================== */
+.modal-admin-box {
+  max-width: 980px !important;
+  width: 94vw;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
+.admin-modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #000000;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-tabs-nav {
+  display: flex;
+  gap: 4px;
+  padding: 0 24px;
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.admin-tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.admin-tab-btn:hover {
+  color: var(--brand-black);
+}
+
+.admin-tab-btn.active {
+  color: var(--brand-black);
+  font-weight: 600;
+  border-bottom-color: #000000;
+  background: #ffffff;
+}
+
+.admin-tab-pane {
+  padding: 20px 24px;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-pane-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #F8FAFC;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 12px;
+  flex: 1;
+  max-width: 360px;
+}
+
+.admin-search-wrap svg {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.admin-search-wrap input {
+  border: none;
+  background: transparent;
+  font-size: 0.82rem;
+  color: var(--brand-black);
+  outline: none;
+  width: 100%;
+}
+
+.admin-table-container {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.admin-table thead {
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.admin-table th {
+  padding: 10px 14px;
+  text-align: left;
+  font-size: 0.73rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.admin-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: middle;
+  color: var(--brand-black);
+}
+
+.admin-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.admin-table tbody tr:hover {
+  background: #F8FAFC;
+}
+
+.admin-user-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-user-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #0F172A;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 0.75rem;
+  flex-shrink: 0;
+}
+
+.admin-user-meta {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-user-name {
+  font-weight: 600;
+  color: var(--brand-black);
+}
+
+.admin-user-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.admin-badge-admin {
+  background: #000000;
+  color: #ffffff;
+}
+
+.admin-badge-editor {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.admin-badge-revisor {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+.admin-badge-leitor {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #E2E8F0;
+}
+
+.admin-dept-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  margin: 1px 2px;
+  background: #F1F5F9;
+  color: #334155;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+/* Switch de Ativo/Inativo */
+.admin-status-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.admin-status-toggle input {
+  display: none;
+}
+
+.admin-toggle-track {
+  width: 34px;
+  height: 18px;
+  background: #CBD5E1;
+  border-radius: 9px;
+  position: relative;
+  transition: background 0.2s ease;
+}
+
+.admin-status-toggle input:checked + .admin-toggle-track {
+  background: #10B981;
+}
+
+.admin-toggle-thumb {
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border-radius: 50%;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.admin-status-toggle input:checked + .admin-toggle-track .admin-toggle-thumb {
+  transform: translateX(16px);
+}
+
+.admin-depts-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 8px;
+  background: #F8FAFC;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+
+.admin-dept-check-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  color: var(--brand-black);
+}
+
+.admin-records-count {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  text-align: right;
+  margin-top: 4px;
+}
+
+

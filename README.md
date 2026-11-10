@@ -4,10 +4,16 @@
 
 ---
 
-## 📌 Status Atual do Projeto (Fases 1 a 5 Concluídas)
+## 📌 Status Atual do Projeto (Fases 1 a 7 Concluídas)
 
 O projeto evoluiu com arquitetura sólida, cobertura completa de testes (TDD) e containerização:
 
+- ✅ **Fase 7 — Painel Administrativo de Usuários & Governança Corporativa**:
+  - Gestão de colaboradores com RBAC rigoroso: listagem detalhada, criação de novos usuários, edição de dados cadastrais, redefinição de senhas e atribuição de papéis (globais e departamentais).
+  - Controle de ativação/desativação instantâneo de contas com trava de segurança anti-lockout (administrador impedido de desativar a si mesmo).
+  - Trilha de auditoria regulatória com filtros dinâmicos por ação e usuário ator (`/api/admin/audit/logs`).
+  - Exportação oficial da auditoria em formato **CSV (RFC 4180)** com cabeçalhos e suporte total a caracteres da língua portuguesa (**UTF-8 BOM `\ufeff`**) para compatibilidade direta no Microsoft Excel.
+  - Painel de Governança visual integrado ao frontend unificado no padrão Black Edition, com abas de gestão e modais responsivos.
 - ✅ **Fase 5 — Busca Global Full-Text & Spotlight Command Palette**:
   - Motor de busca ponderado por relevância multi-campo (Código/Slug, Título, Tags, Descrição e Conteúdo Markdown).
   - Extração contextual inteligente de snippets com realce de palavras-chave (`<mark>`).
@@ -40,7 +46,7 @@ O projeto evoluiu com arquitetura sólida, cobertura completa de testes (TDD) e 
   - Dropdowns customizados modernos (`ModernSelect`) inspirados em Linear / Slite, substituindo selects nativos do navegador.
   - Ícones vetoriais SVG institucionais e tipografia padronizada (Inter).
 - ✅ **Qualidade Assegurada por TDD (Test-Driven Development)**:
-  - **39 testes de aceitação e regressão** com **100% de aprovação (39/39)** via `pytest`.
+  - **48 testes de aceitação e regressão** com **100% de aprovação (48/48)** via `pytest`.
 
 ---
 

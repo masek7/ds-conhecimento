@@ -20,6 +20,12 @@ from app.modules.importer.service import (
 )
 from app.modules.export.pdf_service import generate_document_pdf
 from app.modules.search.service import search_documents
+from app.modules.admin.service import (
+    AdminCreateUserRequest, AdminUpdateUserRequest, AdminUserStatusRequest,
+    require_admin, get_all_users_for_admin, create_user_by_admin,
+    update_user_by_admin, toggle_user_active_status, list_audit_trail,
+    generate_audit_csv_export
+)
 
 api_router = APIRouter(prefix="/api")
 
@@ -1022,17 +1028,44 @@ def docx_preview(req: DocxImportRequest):
 # 5. Auditoria
 @api_router.get("/audit-logs")
 def get_audit_logs(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    perms = get_user_effective_permissions(user, db)
-    if not perms["is_admin"]:
-        raise HTTPException(status_code=403, detail="Apenas administradores podem consultar auditoria global")
+    require_admin(user, db)
+    trail = list_audit_trail(limit=50, db=db)
+    return trail["logs"]
 
-    logs = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(50).all()
-    return [{
-        "id": l.id,
-        "action": l.action,
-        "target_type": l.target_type,
-        "target_id": l.target_id,
-        "actor": l.actor_user_id,
-        "details": l.details,
-        "created_at": l.created_at.strftime("%d/%m/%Y %H:%M:%S")
-    } for l in logs]
+# 6. Governança e Administração de Usuários (Fase 7)
+@api_router.get("/admin/users")
+def admin_list_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_admin(current_user, db)
+    return get_all_users_for_admin(db)
+
+@api_router.post("/admin/users")
+def admin_create_user(req: AdminCreateUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_admin(current_user, db)
+    return create_user_by_admin(req, current_user, db)
+
+@api_router.put("/admin/users/{user_id}")
+def admin_update_user(user_id: str, req: AdminUpdateUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_admin(current_user, db)
+    return update_user_by_admin(user_id, req, current_user, db)
+
+@api_router.patch("/admin/users/{user_id}/status")
+def admin_toggle_user_status(user_id: str, req: AdminUserStatusRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_admin(current_user, db)
+    return toggle_user_active_status(user_id, req.is_active, current_user, db)
+
+@api_router.get("/admin/audit/logs")
+def admin_list_audit_logs(
+    action: Optional[str] = Query(default=None),
+    actor_username: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    require_admin(current_user, db)
+    return list_audit_trail(action=action, actor_username=actor_username, limit=limit, offset=offset, db=db)
+
+@api_router.get("/admin/audit/export/csv")
+def admin_export_audit_csv(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_admin(current_user, db)
+    return generate_audit_csv_export(db)

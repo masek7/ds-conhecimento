@@ -846,6 +846,11 @@ class AppState {
     if (btnAudit) {
       btnAudit.style.display = this.currentUser.is_admin ? "inline-flex" : "none";
     }
+
+    const adminGovWrapper = document.getElementById("slite-admin-governance-btn-wrapper");
+    if (adminGovWrapper) {
+      adminGovWrapper.style.display = this.currentUser.is_admin ? "block" : "none";
+    }
   }
 
   async switchUser(username) {
@@ -2355,29 +2360,459 @@ class AppState {
     }
   }
 
-  // --- AUDIT MODAL ---
-  async openAuditModal() {
-    const res = await this.apiFetch("/api/audit-logs");
-    if (!res.ok) {
-      alert("Acesso restrito à auditoria.");
+  // ========================================================================
+  // --- FASE 7: PAINEL ADMINISTRATIVO & GOVERNANÇA CORPORATIVA ---
+  // ========================================================================
+  closeUserMenu() {
+    const m = document.getElementById("slite-user-menu");
+    if (m) m.classList.remove("open");
+  }
+
+  async openAdminGovernance() {
+    if (!this.currentUser || !this.currentUser.is_admin) {
+      alert("Acesso exclusivo para administradores corporativos.");
       return;
     }
-    const logs = await res.json();
-    const tbody = document.getElementById("audit-table-body");
-    tbody.innerHTML = logs.map(l => `
-      <tr style="border-bottom: 1px solid var(--border-color);">
-        <td style="padding: 10px; font-weight:600; color:var(--text-muted);">${l.created_at}</td>
-        <td style="padding: 10px;"><span class="badge-status status-published">${l.action}</span></td>
-        <td style="padding: 10px;">${l.target_type}</td>
-        <td style="padding: 10px; font-family:monospace; font-size:0.75rem;">${JSON.stringify(l.details)}</td>
-      </tr>
-    `).join("");
+    const modal = document.getElementById("modal-admin-governance");
+    if (modal) {
+      modal.classList.add("open");
+      this.switchAdminTab("users");
+    }
+  }
 
-    document.getElementById("modal-audit").classList.add("open");
+  closeAdminGovernance() {
+    const modal = document.getElementById("modal-admin-governance");
+    if (modal) modal.classList.remove("open");
+  }
+
+  openAuditModal() {
+    this.openAdminGovernance();
+    this.switchAdminTab("audit");
   }
 
   closeAuditModal() {
-    document.getElementById("modal-audit").classList.remove("open");
+    this.closeAdminGovernance();
+  }
+
+  switchAdminTab(tab) {
+    const tabUsers = document.getElementById("admin-tab-users");
+    const tabAudit = document.getElementById("admin-tab-audit");
+    const btnUsers = document.getElementById("tab-nav-users");
+    const btnAudit = document.getElementById("tab-nav-audit");
+
+    if (tab === "users") {
+      if (tabUsers) tabUsers.style.display = "flex";
+      if (tabAudit) tabAudit.style.display = "none";
+      if (btnUsers) btnUsers.classList.add("active");
+      if (btnAudit) btnAudit.classList.remove("active");
+      this.loadAdminUsers();
+    } else {
+      if (tabUsers) tabUsers.style.display = "none";
+      if (tabAudit) tabAudit.style.display = "flex";
+      if (btnUsers) btnUsers.classList.remove("active");
+      if (btnAudit) btnAudit.classList.add("active");
+      this.loadAdminAudit();
+    }
+  }
+
+  async loadAdminUsers() {
+    try {
+      const res = await this.apiFetch("/api/admin/users");
+      if (!res.ok) {
+        if (res.status === 403) alert("Acesso negado: apenas administradores podem gerenciar usuários.");
+        return;
+      }
+      this.adminUsersCache = await res.json();
+      this.renderAdminUsers(this.adminUsersCache);
+    } catch (e) {
+      console.error("Erro ao carregar colaboradores:", e);
+    }
+  }
+
+  filterAdminUsers(query) {
+    if (!this.adminUsersCache) return;
+    const q = (query || "").toLowerCase().trim();
+    if (!q) {
+      this.renderAdminUsers(this.adminUsersCache);
+      return;
+    }
+    const filtered = this.adminUsersCache.filter(u => 
+      (u.username && u.username.toLowerCase().includes(q)) ||
+      (u.display_name && u.display_name.toLowerCase().includes(q)) ||
+      (u.email && u.email.toLowerCase().includes(q)) ||
+      (u.departments && u.departments.some(d => d.name.toLowerCase().includes(q)))
+    );
+    this.renderAdminUsers(filtered);
+  }
+
+  renderAdminUsers(users) {
+    const tbody = document.getElementById("admin-users-tbody");
+    if (!tbody) return;
+    if (!users || users.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 24px; color: var(--text-muted);">Nenhum colaborador encontrado</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = users.map(u => {
+      const initials = (u.display_name || u.username).split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase();
+      const isAdmin = u.is_admin;
+      const globalRole = (u.global_roles && u.global_roles[0]) || (isAdmin ? "administrador" : "leitor");
+      let roleBadgeClass = "admin-badge-leitor";
+      if (isAdmin || globalRole === "administrador") roleBadgeClass = "admin-badge-admin";
+      else if (globalRole === "editor") roleBadgeClass = "admin-badge-editor";
+      else if (globalRole === "revisor" || globalRole === "aprovador") roleBadgeClass = "admin-badge-revisor";
+
+      const deptsHtml = (u.departments && u.departments.length > 0)
+        ? u.departments.map(d => `<span class="admin-dept-tag">${escapeHtml(d.name)}</span>`).join("")
+        : `<span style="font-size:0.75rem; color:var(--text-muted);">Geral / Todos</span>`;
+
+      const isSelf = this.currentUser && this.currentUser.id === u.id;
+
+      return `
+        <tr>
+          <td>
+            <div class="admin-user-cell">
+              <div class="admin-user-avatar">${initials}</div>
+              <div class="admin-user-meta">
+                <span class="admin-user-name">${escapeHtml(u.display_name)} ${isSelf ? '<span style="font-size:0.7rem; color:var(--text-muted);">(Você)</span>' : ''}</span>
+                <span class="admin-user-sub">@${escapeHtml(u.username)} • ${escapeHtml(u.email || "")}</span>
+              </div>
+            </div>
+          </td>
+          <td>
+            <span class="admin-badge ${roleBadgeClass}">
+              ${isAdmin ? "Administrador" : escapeHtml(globalRole.toUpperCase())}
+            </span>
+          </td>
+          <td>${deptsHtml}</td>
+          <td>
+            <label class="admin-status-toggle" title="${isSelf ? 'Você não pode desativar seu próprio acesso' : (u.is_active ? 'Conta Ativa' : 'Conta Inativa')}">
+              <input type="checkbox" ${u.is_active ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="app.toggleAdminUserStatus(${u.id}, this.checked, this)">
+              <div class="admin-toggle-track">
+                <div class="admin-toggle-thumb"></div>
+              </div>
+              <span style="font-size:0.75rem; color: ${u.is_active ? '#10B981' : 'var(--text-muted)'}; font-weight:500;">
+                ${u.is_active ? 'Ativo' : 'Inativo'}
+              </span>
+            </label>
+          </td>
+          <td style="text-align: right;">
+            <button class="btn btn-outline btn-sm" onclick="app.openAdminUserModal(${u.id})" style="padding: 4px 8px; font-size: 0.75rem;">
+              Editar
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  async toggleAdminUserStatus(userId, isChecked, checkboxElement) {
+    try {
+      const res = await this.apiFetch(`/api/admin/users/${userId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: isChecked })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || "Não foi possível atualizar o status do colaborador.");
+        if (checkboxElement) checkboxElement.checked = !isChecked;
+        return;
+      }
+      const updated = await res.json();
+      if (this.adminUsersCache) {
+        const u = this.adminUsersCache.find(x => x.id === userId);
+        if (u) u.is_active = updated.is_active;
+        this.renderAdminUsers(this.adminUsersCache);
+      }
+    } catch (e) {
+      console.error("Erro ao alterar status:", e);
+      if (checkboxElement) checkboxElement.checked = !isChecked;
+    }
+  }
+
+  openAdminUserModal(userId = null) {
+    const modal = document.getElementById("modal-admin-user-form");
+    if (!modal) return;
+
+    const titleEl = document.getElementById("admin-user-modal-title");
+    const idInput = document.getElementById("admin-form-user-id");
+    const userInput = document.getElementById("admin-form-username");
+    const userHelp = document.getElementById("admin-form-username-help");
+    const nameInput = document.getElementById("admin-form-name");
+    const emailInput = document.getElementById("admin-form-email");
+    const passInput = document.getElementById("admin-form-password");
+    const passLabel = document.getElementById("admin-form-password-label");
+    const passHelp = document.getElementById("admin-form-password-help");
+    const adminCheck = document.getElementById("admin-form-is-admin");
+    const globalRoleSel = document.getElementById("admin-form-global-role");
+    const deptRoleSel = document.getElementById("admin-form-dept-role");
+    const activeCheck = document.getElementById("admin-form-is-active");
+    const deptsContainer = document.getElementById("admin-form-depts-container");
+
+    // Renderiza departamentos
+    if (deptsContainer && this.departments) {
+      deptsContainer.innerHTML = this.departments.map(d => `
+        <label class="admin-dept-check-item">
+          <input type="checkbox" name="admin-form-dept" value="${d.id}" id="admin-dept-chk-${d.id}">
+          <span>${escapeHtml(d.name)}</span>
+        </label>
+      `).join("");
+    }
+
+    if (userId) {
+      const user = this.adminUsersCache ? this.adminUsersCache.find(u => u.id === userId) : null;
+      if (!user) return;
+
+      titleEl.textContent = "Editar Colaborador";
+      idInput.value = user.id;
+      userInput.value = user.username;
+      userInput.disabled = true;
+      if (userHelp) userHelp.textContent = "O identificador de login corporativo não pode ser alterado";
+      nameInput.value = user.display_name;
+      emailInput.value = user.email || "";
+      passInput.value = "";
+      if (passLabel) passLabel.textContent = "Redefinir Senha";
+      if (passHelp) passHelp.style.display = "inline";
+
+      adminCheck.checked = !!user.is_admin;
+      const gRole = (user.global_roles && user.global_roles[0]) || (user.is_admin ? "administrador" : "editor");
+      if (globalRoleSel) globalRoleSel.value = gRole;
+
+      const dRole = (user.department_roles && user.department_roles[0]) || "editor";
+      if (deptRoleSel) deptRoleSel.value = dRole;
+
+      activeCheck.checked = !!user.is_active;
+
+      // Marca departamentos vinculados
+      if (user.departments && user.departments.length > 0) {
+        user.departments.forEach(d => {
+          const chk = document.getElementById(`admin-dept-chk-${d.id}`);
+          if (chk) chk.checked = true;
+        });
+      }
+    } else {
+      titleEl.textContent = "Novo Colaborador";
+      idInput.value = "";
+      userInput.value = "";
+      userInput.disabled = false;
+      if (userHelp) userHelp.textContent = "Usado para autenticação corporativa";
+      nameInput.value = "";
+      emailInput.value = "";
+      passInput.value = "";
+      if (passLabel) passLabel.textContent = "Senha de Acesso *";
+      if (passHelp) passHelp.style.display = "none";
+      adminCheck.checked = false;
+      if (globalRoleSel) globalRoleSel.value = "editor";
+      if (deptRoleSel) deptRoleSel.value = "editor";
+      activeCheck.checked = true;
+    }
+
+    modal.classList.add("open");
+  }
+
+  closeAdminUserModal() {
+    const modal = document.getElementById("modal-admin-user-form");
+    if (modal) modal.classList.remove("open");
+  }
+
+  onAdminCheckboxChange() {
+    const adminCheck = document.getElementById("admin-form-is-admin");
+    const globalRoleSel = document.getElementById("admin-form-global-role");
+    if (adminCheck && globalRoleSel) {
+      if (adminCheck.checked) {
+        globalRoleSel.value = "administrador";
+      } else if (globalRoleSel.value === "administrador") {
+        globalRoleSel.value = "editor";
+      }
+    }
+  }
+
+  async saveAdminUser() {
+    const idInput = document.getElementById("admin-form-user-id");
+    const userInput = document.getElementById("admin-form-username");
+    const nameInput = document.getElementById("admin-form-name");
+    const emailInput = document.getElementById("admin-form-email");
+    const passInput = document.getElementById("admin-form-password");
+    const adminCheck = document.getElementById("admin-form-is-admin");
+    const globalRoleSel = document.getElementById("admin-form-global-role");
+    const deptRoleSel = document.getElementById("admin-form-dept-role");
+    const activeCheck = document.getElementById("admin-form-is-active");
+
+    const userId = idInput ? idInput.value : null;
+    const isEdit = !!userId;
+
+    const username = userInput ? userInput.value.trim() : "";
+    const displayName = nameInput ? nameInput.value.trim() : "";
+    const email = emailInput ? emailInput.value.trim() : "";
+    const password = passInput ? passInput.value : "";
+    const isAdmin = adminCheck ? adminCheck.checked : false;
+    const roleName = globalRoleSel ? globalRoleSel.value : "editor";
+    const deptRoleName = deptRoleSel ? deptRoleSel.value : "editor";
+    const isActive = activeCheck ? activeCheck.checked : true;
+
+    if (!isEdit && !username) {
+      alert("Por favor informe o nome de usuário.");
+      return;
+    }
+    if (!displayName) {
+      alert("Por favor informe o nome completo do colaborador.");
+      return;
+    }
+    if (!email) {
+      alert("Por favor informe o e-mail corporativo.");
+      return;
+    }
+    if (!isEdit && !password) {
+      alert("Por favor defina uma senha inicial para o colaborador.");
+      return;
+    }
+
+    const checkedBoxes = document.querySelectorAll('input[name="admin-form-dept"]:checked');
+    const departmentIds = Array.from(checkedBoxes).map(cb => parseInt(cb.value, 10));
+
+    const btnSave = document.getElementById("btn-save-admin-user");
+    if (btnSave) {
+      btnSave.disabled = true;
+      btnSave.innerHTML = `<span>Salvando...</span>`;
+    }
+
+    try {
+      let res;
+      if (isEdit) {
+        const payload = {
+          display_name: displayName,
+          email: email,
+          is_admin: isAdmin,
+          is_active: isActive,
+          role_name: roleName,
+          department_ids: departmentIds,
+          department_role_name: deptRoleName
+        };
+        if (password && password.trim()) {
+          payload.password = password.trim();
+        }
+        res = await this.apiFetch(`/api/admin/users/${userId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+      } else {
+        const payload = {
+          username: username,
+          display_name: displayName,
+          email: email,
+          password: password,
+          is_admin: isAdmin,
+          role_name: roleName,
+          department_ids: departmentIds,
+          department_role_name: deptRoleName
+        };
+        res = await this.apiFetch("/api/admin/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+      }
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || "Erro ao salvar colaborador.");
+        return;
+      }
+
+      this.closeAdminUserModal();
+      await this.loadAdminUsers();
+      await this.loadUsers();
+    } catch (e) {
+      console.error("Erro ao salvar colaborador:", e);
+      alert("Falha na comunicação com o servidor.");
+    } finally {
+      if (btnSave) {
+        btnSave.disabled = false;
+        btnSave.innerHTML = `<span>Salvar Colaborador</span>`;
+      }
+    }
+  }
+
+  async loadAdminAudit() {
+    const actionEl = document.getElementById("admin-audit-action");
+    const actorEl = document.getElementById("admin-audit-actor");
+    const countEl = document.getElementById("admin-audit-count");
+    const tbody = document.getElementById("admin-audit-tbody");
+
+    const action = actionEl ? actionEl.value : "";
+    const actor = actorEl ? actorEl.value.trim() : "";
+
+    const params = new URLSearchParams({ limit: "50", offset: "0" });
+    if (action) params.append("action", action);
+    if (actor) params.append("actor_username", actor);
+
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px; color:var(--text-muted);">Consultando registros criptográficos de auditoria...</td></tr>`;
+    }
+
+    try {
+      const res = await this.apiFetch(`/api/admin/audit/logs?${params.toString()}`);
+      if (!res.ok) {
+        if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px; color:var(--tag-red-text);">Acesso negado à auditoria corporativa.</td></tr>`;
+        return;
+      }
+      const data = await res.json();
+      const logs = data.items || [];
+
+      if (countEl) {
+        countEl.textContent = `Exibindo ${logs.length} de ${data.total} registros auditados`;
+      }
+
+      if (!tbody) return;
+      if (logs.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 24px; color: var(--text-muted);">Nenhum registro de auditoria corresponde aos filtros aplicados.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = logs.map(l => {
+        let actionBadgeClass = "admin-badge-leitor";
+        if (l.action.startsWith("auth.")) actionBadgeClass = "admin-badge-editor";
+        else if (l.action.startsWith("document.")) actionBadgeClass = "admin-badge-revisor";
+        else if (l.action.startsWith("admin.")) actionBadgeClass = "admin-badge-admin";
+
+        const dtStr = l.created_at ? l.created_at.replace("T", " ").substring(0, 19) : "";
+        const detailsStr = l.details ? (typeof l.details === "object" ? JSON.stringify(l.details) : l.details) : "-";
+
+        return `
+          <tr>
+            <td style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-muted);">${escapeHtml(dtStr)}</td>
+            <td style="font-weight:600; color:var(--brand-black);">@${escapeHtml(l.actor_username || "sistema")}</td>
+            <td><span class="admin-badge ${actionBadgeClass}">${escapeHtml(l.action)}</span></td>
+            <td style="font-size:0.78rem; font-family:var(--font-mono);">${escapeHtml(l.target_type || "-")}${l.target_id ? ` #${l.target_id}` : ''}</td>
+            <td style="font-family:var(--font-mono); font-size:0.72rem; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(detailsStr)}">
+              ${escapeHtml(detailsStr)}
+            </td>
+          </tr>
+        `;
+      }).join("");
+    } catch (e) {
+      console.error("Erro ao carregar auditoria:", e);
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 20px; color:var(--tag-red-text);">Erro ao consultar trilha de auditoria.</td></tr>`;
+    }
+  }
+
+  exportAdminAuditCsv() {
+    const actionEl = document.getElementById("admin-audit-action");
+    const actorEl = document.getElementById("admin-audit-actor");
+    const action = actionEl ? actionEl.value : "";
+    const actor = actorEl ? actorEl.value.trim() : "";
+
+    const params = new URLSearchParams();
+    if (action) params.append("action", action);
+    if (actor) params.append("actor_username", actor);
+
+    const token = this.getAuthToken();
+    if (token) params.append("token", token);
+
+    const url = `/api/admin/audit/export/csv?${params.toString()}`;
+    window.open(url, "_blank");
   }
 }
 

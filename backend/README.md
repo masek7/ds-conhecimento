@@ -77,11 +77,28 @@ A suíte cobre 100% dos requisitos de aceitação do sistema:
 
 Para executar um módulo de teste específico:
 ```powershell
+& ".venv\Scripts\pytest.exe" tests\test_admin_governance.py
+& ".venv\Scripts\pytest.exe" tests\test_search_and_filtering.py
 & ".venv\Scripts\pytest.exe" tests\test_auth.py
 & ".venv\Scripts\pytest.exe" tests\test_op_d_navigation_and_editor.py
 & ".venv\Scripts\pytest.exe" tests\test_pdf_export.py
 & ".venv\Scripts\pytest.exe" tests\test_health_and_docker.py
 ```
+
+---
+
+## 🔒 Endpoints Administrativos & Governança (Fase 7)
+
+Exclusivos para usuários com papel de administrador (`is_admin=True`):
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| `GET` | `/api/admin/users` | Listagem de todos os usuários com perfis e departamentos |
+| `POST` | `/api/admin/users` | Criação de novo colaborador com perfil e vínculos |
+| `PUT` | `/api/admin/users/{id}` | Edição de colaborador e redefinição de senha |
+| `PATCH`| `/api/admin/users/{id}/status` | Ativação/desativação rápida (com trava anti-lockout) |
+| `GET` | `/api/admin/audit/logs` | Trilha de auditoria com paginação e filtros |
+| `GET` | `/api/admin/audit/export/csv` | Exportação de auditoria em CSV (RFC 4180 / UTF-8 BOM) |
 
 ---
 
