@@ -1,0 +1,148 @@
+import * as React from 'react';
+import { ChevronDown, Check } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export interface SelectOption {
+  value: string;
+  label: string;
+  badge?: string;
+}
+
+export interface SelectProps {
+  id?: string;
+  name?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+  ariaLabel?: string;
+}
+
+/**
+ * Componente Select customizado unificado do DS Conhecimento.
+ * Substitui o <select> nativo do navegador pelo popover customizado com cantos arredondados,
+ * item selecionado com check e suporte a badge secundário (ex.: "Leitor [Apenas Consulta]").
+ */
+export function Select({
+  id,
+  name,
+  value,
+  onChange,
+  options,
+  placeholder = 'Selecione...',
+  disabled = false,
+  className,
+  ariaLabel,
+}: SelectProps) {
+  const [open, setOpen] = React.useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
+  const selectedOption = options.find((opt) => opt.value === value);
+
+  React.useEffect(() => {
+    if (!open) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className={cn('relative w-full', className)}>
+      {name ? <input type="hidden" name={name} value={value} /> : null}
+      <button
+        id={id}
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((prev) => !prev)}
+        className={cn(
+          'ds-control flex w-full items-center justify-between gap-2 text-left text-sm transition-colors',
+          open && 'border-border-focus ring-2 ring-slate-400/20'
+        )}
+      >
+        <span className="flex items-center gap-2 truncate">
+          {selectedOption ? (
+            <>
+              <span className="font-medium text-ink">{selectedOption.label}</span>
+              {selectedOption.badge ? (
+                <span className="rounded bg-surface-tertiary px-2 py-0.5 text-xs font-medium text-ink-secondary">
+                  {selectedOption.badge}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <span className="text-ink-muted">{placeholder}</span>
+          )}
+        </span>
+        <ChevronDown
+          className={cn(
+            'h-4 w-4 shrink-0 text-ink-secondary transition-transform duration-150',
+            open && 'rotate-180'
+          )}
+        />
+      </button>
+
+      {open ? (
+        <ul
+          role="listbox"
+          className="absolute left-0 z-50 mt-1.5 max-h-60 w-full overflow-auto rounded-lg border border-border-default bg-white p-1.5 shadow-lg"
+        >
+          {options.map((option) => {
+            const isSelected = option.value === value;
+            return (
+              <li
+                key={option.value}
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+                className={cn(
+                  'flex cursor-pointer items-center justify-between rounded-md px-3 py-2 text-sm transition-colors',
+                  isSelected
+                    ? 'bg-surface-tertiary font-semibold text-ink'
+                    : 'text-ink hover:bg-surface-secondary'
+                )}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <span>{option.label}</span>
+                  {option.badge ? (
+                    <span className="rounded bg-surface-secondary px-2 py-0.5 text-xs font-normal text-ink-secondary">
+                      {option.badge}
+                    </span>
+                  ) : null}
+                </span>
+                {isSelected ? <Check className="h-4 w-4 shrink-0 text-ink" /> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

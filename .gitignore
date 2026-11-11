@@ -31,6 +31,10 @@ htmlcov/
 
 # Node & Frontend Build
 node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite-cache/
+frontend/coverage/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

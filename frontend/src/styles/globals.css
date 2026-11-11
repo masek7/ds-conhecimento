@@ -1,0 +1,53 @@
+@import './tokens.css';
+@import './prose.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@layer components {
+  /* Controle de formulário unificado do DS Conhecimento (Input + Select customizado) */
+  .ds-control {
+    height: 42px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background-color: #ffffff;
+    padding: 0 14px;
+    font-size: 0.875rem;
+    color: var(--text-primary);
+    box-shadow: var(--shadow-xs);
+    outline: none;
+  }
+
+  .ds-control::placeholder {
+    color: var(--text-subtle);
+  }
+
+  .ds-control:focus {
+    border-color: var(--border-strong);
+    box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.18);
+  }
+
+  .ds-control:disabled {
+    background-color: var(--bg-app);
+    color: var(--text-muted);
+    opacity: 0.75;
+  }
+}
