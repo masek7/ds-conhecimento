@@ -1,0 +1,163 @@
+/* ==========================================================================
+   DS Conhecimento — Tipografia Editorial Unificada (.ds-prose, .markdown-body & .tiptap)
+   ========================================================================== */
+
+.ds-prose,
+.markdown-body,
+.tiptap.ProseMirror {
+  font-family: var(--font-sans);
+  font-size: 0.96875rem;
+  line-height: 1.72;
+  color: var(--text-primary);
+  word-wrap: break-word;
+}
+
+.ds-prose h1,
+.markdown-body h1,
+.tiptap.ProseMirror h1 {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  color: var(--text-primary);
+  margin-top: 0;
+  margin-bottom: 1rem;
+}
+
+.ds-prose h2,
+.markdown-body h2,
+.tiptap.ProseMirror h2 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  color: var(--text-primary);
+  margin-top: 1.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.ds-prose h3,
+.markdown-body h3,
+.tiptap.ProseMirror h3 {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.ds-prose p,
+.markdown-body p,
+.tiptap.ProseMirror p {
+  margin-top: 0;
+  margin-bottom: 0.875rem;
+}
+
+.ds-prose blockquote,
+.markdown-body blockquote,
+.tiptap.ProseMirror blockquote {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--accent-primary);
+  background-color: var(--bg-app);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-secondary);
+}
+
+.ds-prose ul,
+.markdown-body ul,
+.tiptap.ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin: 0.75rem 0;
+}
+
+.ds-prose ol,
+.markdown-body ol,
+.tiptap.ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin: 0.75rem 0;
+}
+
+.ds-prose hr,
+.markdown-body hr,
+.tiptap.ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.5rem 0;
+}
+
+.ds-prose code,
+.markdown-body code,
+.tiptap.ProseMirror code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background-color: var(--bg-subtle);
+  padding: 0.15rem 0.35rem;
+  border-radius: 4px;
+  color: var(--text-primary);
+}
+
+.ds-prose pre,
+.markdown-body pre,
+.tiptap.ProseMirror pre {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background-color: #0f172a;
+  color: #f8fafc;
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+.ds-prose pre code,
+.markdown-body pre code,
+.tiptap.ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.ds-prose table,
+.markdown-body table,
+.tiptap.ProseMirror table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.25rem 0;
+  font-size: 0.875rem;
+}
+
+.ds-prose th,
+.ds-prose td,
+.markdown-body th,
+.markdown-body td,
+.tiptap.ProseMirror th,
+.tiptap.ProseMirror td {
+  border: 1px solid var(--border-default);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.ds-prose th,
+.markdown-body th,
+.tiptap.ProseMirror th {
+  background-color: var(--bg-subtle);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ds-prose img,
+.markdown-body img,
+.tiptap.ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  margin: 1rem 0;
+}

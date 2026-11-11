@@ -1,5 +1,8 @@
 from typing import Optional, List
+import io
+import os
 import shutil
+import zipfile
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File
 from fastapi.responses import FileResponse, Response
@@ -7,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import verify_password, create_access_token, decode_access_token
 from app.models.entities import (
@@ -28,6 +32,73 @@ from app.modules.admin.service import (
 )
 
 api_router = APIRouter(prefix="/api")
+
+IMPORT_AUTHORIZED_ROLES = {"Administrador", "Gestor de Departamento", "Editor"}
+
+
+def is_cookie_secure_enabled() -> bool:
+    """
+    SEC-03: Determina dinamicamente se o atributo `Secure` deve ser aplicado ao cookie `ds_auth_token`.
+    - Em produção HTTPS (`ENVIRONMENT=production` ou `COOKIE_SECURE=true`): `Secure=True`.
+    - Em desenvolvimento local HTTP (`ENVIRONMENT=development` e `COOKIE_SECURE=false`): `Secure=False`.
+    """
+    raw_cookie_secure = os.getenv("COOKIE_SECURE")
+    if raw_cookie_secure is not None and raw_cookie_secure.strip() != "":
+        return raw_cookie_secure.strip().lower() in ("1", "true", "yes")
+    env_mode = os.getenv("ENVIRONMENT", settings.ENVIRONMENT).strip().lower()
+    if env_mode in ("production", "prod"):
+        return True
+    return bool(settings.COOKIE_SECURE)
+
+
+def set_auth_cookie(response: Optional[Response], token: str) -> None:
+    if response is None:
+        return
+    response.set_cookie(
+        key="ds_auth_token",
+        value=token,
+        httponly=True,
+        secure=is_cookie_secure_enabled(),
+        samesite="lax",
+        path="/",
+        max_age=86400 * 7,
+    )
+
+
+def clear_auth_cookie(response: Optional[Response]) -> None:
+    if response is None:
+        return
+    response.delete_cookie(
+        key="ds_auth_token",
+        path="/",
+        secure=is_cookie_secure_enabled(),
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def can_user_import_documents(
+    user: User, db: Session, department_id: Optional[str] = None
+) -> bool:
+    """
+    SEC-02: Verifica se o colaborador autenticado possui permissão de criação/importação documental
+    (Administrador Global, Gestor de Departamento ou Editor).
+    """
+    perms = get_user_effective_permissions(user, db)
+    if perms["is_admin"]:
+        return True
+    if any(r in IMPORT_AUTHORIZED_ROLES for r in perms.get("global_roles", [])):
+        return True
+
+    dept_roles_map = perms.get("department_roles", {})
+    if department_id is not None:
+        roles_in_dept = dept_roles_map.get(department_id, [])
+        return any(r in IMPORT_AUTHORIZED_ROLES for r in roles_in_dept)
+
+    return any(
+        any(r in IMPORT_AUTHORIZED_ROLES for r in roles)
+        for roles in dept_roles_map.values()
+    )
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     auth_header = request.headers.get("Authorization")
@@ -140,14 +211,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db), response: Response =
     perms = get_user_effective_permissions(user, db)
     user_depts = [m.department.name for m in user.departments if m.department]
 
-    if response:
-        response.set_cookie(
-            key="ds_auth_token",
-            value=token,
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7
-        )
+    set_auth_cookie(response, token)
 
     # Auditoria de login resiliente
     try:
@@ -193,8 +257,7 @@ def logout(user: User = Depends(get_current_user), db: Session = Depends(get_db)
     except Exception:
         db.rollback()
 
-    if response:
-        response.delete_cookie("ds_auth_token")
+    clear_auth_cookie(response)
 
     return {"message": "Sessão encerrada com sucesso."}
 
@@ -215,7 +278,18 @@ def current_user_info(user: User = Depends(get_current_user), db: Session = Depe
 
 @api_router.get("/auth/users")
 def list_users(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    users = db.query(User).all()
+    """
+    SEC-04: Lista perfis ativos para simulação de papel.
+    Exige autorização administrativa no backend (HTTP 403 para perfis comuns).
+    """
+    caller_perms = get_user_effective_permissions(user, db)
+    if not caller_perms["is_admin"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Apenas administradores podem listar os perfis disponíveis para simulação.",
+        )
+
+    users = db.query(User).filter_by(is_active=True).all()
     results = []
     for u in users:
         perms = get_user_effective_permissions(u, db)
@@ -238,19 +312,17 @@ def switch_user(req: SwitchUserRequest, current_user: User = Depends(get_current
     target_user = db.query(User).filter_by(username=req.username).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    if not target_user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Não é permitido simular o perfil de um usuário inativo.",
+        )
 
     new_token = create_access_token({"sub": target_user.username, "uid": target_user.id})
     target_perms = get_user_effective_permissions(target_user, db)
     user_depts = [m.department.name for m in target_user.departments if m.department]
 
-    if response:
-        response.set_cookie(
-            key="ds_auth_token",
-            value=new_token,
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7
-        )
+    set_auth_cookie(response, new_token)
 
     try:
         audit = AuditLog(
@@ -896,25 +968,76 @@ def resolve_comment(
 # 4. Pipeline Real de Importação de DOCX (Preservação do Original + Conversão para Markdown)
 @api_router.post("/imports/docx-upload")
 def docx_upload(
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
-    Recebe o arquivo DOCX original, calcula SHA-256, extrai imagens embutidas para o storage,
-    e converte títulos, parágrafos, listas e tabelas em Markdown canônico.
+    SEC-02: Recebe o arquivo DOCX original mediante autenticação (`get_current_user`)
+    e verificação de permissão de autoria/importação documental.
+    Calcula SHA-256, extrai imagens embutidas para o storage e converte títulos,
+    parágrafos, listas e tabelas em Markdown canônico.
     """
-    if not file.filename.lower().endswith(".docx"):
-        raise HTTPException(status_code=400, detail="Formato inválido. Apenas arquivos Word (.docx) são aceitos.")
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Sessão não autenticada. Faça login para continuar.",
+        )
+
+    if isinstance(user, User):
+        if not can_user_import_documents(user, db):
+            raise HTTPException(
+                status_code=403,
+                detail="Você não possui permissão para importar documentos no acervo.",
+            )
+
+    if not file or not file.filename or not file.filename.lower().endswith(".docx"):
+        raise HTTPException(
+            status_code=400,
+            detail="Formato inválido. Apenas arquivos Word (.docx) são aceitos.",
+        )
 
     if hasattr(file, "file"):
         contents = file.file.read()
     else:
         contents = file.read()
-    max_bytes = 50 * 1024 * 1024  # 50MB conforme ADR-005
-    if len(contents) > max_bytes:
-        raise HTTPException(status_code=413, detail="O arquivo excede o limite máximo permitido de 50MB.")
 
-    extracted = extract_docx_content(contents, file.filename)
-    return extracted
+    if not contents or len(contents) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="O arquivo DOCX enviado está vazio.",
+        )
+
+    max_bytes = settings.MAX_DOC_SIZE_MB * 1024 * 1024  # 50MB conforme ADR-005
+    if len(contents) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"O arquivo excede o limite máximo permitido de {settings.MAX_DOC_SIZE_MB}MB.",
+        )
+
+    # Validação estrutural do pacote OpenXML (.docx é um container ZIP contendo word/document.xml)
+    if not zipfile.is_zipfile(io.BytesIO(contents)):
+        raise HTTPException(
+            status_code=400,
+            detail="Arquivo DOCX inválido ou corrompido (estrutura OpenXML ausente).",
+        )
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(contents)) as zf:
+            if "word/document.xml" not in zf.namelist():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Arquivo DOCX inválido: documento principal (word/document.xml) não encontrado.",
+                )
+        extracted = extract_docx_content(contents, file.filename)
+        return extracted
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Falha ao processar o arquivo DOCX. Verifique se o documento não está corrompido.",
+        )
 
 @api_router.post("/imports/docx-confirm")
 def docx_confirm(
@@ -925,10 +1048,16 @@ def docx_confirm(
     """
     Consolida o rascunho importado, armazena o DOCX original em definitivo e vincula metadados.
     """
-    # 1. Valida departamento
+    # 1. Valida departamento e permissão de importação no departamento de destino
     dept = db.query(Department).filter_by(id=req.department_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento de destino não encontrado")
+
+    if not can_user_import_documents(user, db, department_id=dept.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Você não possui permissão para importar documentos neste departamento.",
+        )
 
     # 2. Valida duplicidade de slug no departamento (ADR-005)
     existing = db.query(Document).filter_by(department_id=dept.id, slug=req.slug).first()
