@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import {
   PanelLeft,
@@ -8,28 +9,74 @@ import {
   MessageSquare,
   Download,
   Pencil,
+  Loader2,
 } from 'lucide-react';
 import { Breadcrumbs } from './breadcrumbs';
 import { useShell } from '@/features/shell/context/shell-context';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { exportDocumentPdfApi } from '@/features/documents/api/documents-api';
 import { cn } from '@/lib/utils';
 
 export function TopBar() {
   const location = useLocation();
   const params = useParams();
+
   const {
     isSidebarCollapsed,
     toggleSidebarCollapsed,
     toggleMobileDrawer,
     catalogLayout,
     setCatalogLayout,
+    openNewDoc,
+    openImportDocx,
+    openVersionsDrawer,
+    openCommentsDrawer,
+    activeDocument,
+    triggerEditorSaveDraft,
+    triggerEditorPublish,
   } = useShell();
+
   const { canCreateDocument } = usePermissions();
+  const [isExportingPdf, setIsExportingPdf] = React.useState(false);
 
   const isDocumentRoute = location.pathname.startsWith('/documents/');
   const isEditingRoute = isDocumentRoute && location.pathname.endsWith('/edit');
   const isReaderRoute = isDocumentRoute && !isEditingRoute;
-  const docId = params.docId ?? 'POP-ERP-001';
+
+  const currentDeptSlug = activeDocument?.department.slug ?? params.deptSlug;
+  const currentDocSlug = activeDocument?.slug ?? params.docSlug ?? params.docId ?? 'POP-ERP-001';
+  const readerPath = currentDeptSlug
+    ? `/documents/${currentDeptSlug}/${currentDocSlug}`
+    : `/documents/${currentDocSlug}`;
+  const editorPath = `${readerPath}/edit`;
+
+  const versionNumber = activeDocument?.current_version?.version_number ?? 1;
+  const commentsCount = activeDocument?.comments?.length ?? 0;
+
+  const handleExportPdf = async () => {
+    if (!activeDocument) return;
+    setIsExportingPdf(true);
+    try {
+      const blob = await exportDocumentPdfApi(
+        activeDocument.department.slug,
+        activeDocument.slug
+      );
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const a = window.document.createElement('a');
+      a.href = downloadUrl;
+      const ver = activeDocument.current_version.version_number;
+      a.download = `${activeDocument.slug}-v${ver}.pdf`;
+      window.document.body.appendChild(a);
+      a.click();
+      window.document.body.removeChild(a);
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err) {
+      console.error(err);
+      alert('Falha ao exportar PDF oficial.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   return (
     <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border-default bg-white px-4 lg:px-6">
@@ -67,24 +114,26 @@ export function TopBar() {
         <Breadcrumbs className="min-w-0 flex-1" />
       </div>
 
-      {/* Lado Direito: Ações Contextuais conforme a Rota Ativa e Permissões RBAC */}
+      {/* Lado Direito: Ações Contextuais Conforme a Rota Ativa e Permissões RBAC */}
       <div className="flex shrink-0 items-center gap-2">
         {isEditingRoute ? (
           <>
             <Link
-              to={`/documents/${docId}`}
+              to={readerPath}
               className="inline-flex h-7 items-center justify-center rounded-[5px] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink"
             >
               Cancelar
             </Link>
             <button
               type="button"
+              onClick={triggerEditorSaveDraft}
               className="inline-flex h-7 items-center justify-center rounded-[5px] border border-border-strong bg-white px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
             >
               Salvar Rascunho
             </button>
             <button
               type="button"
+              onClick={triggerEditorPublish}
               className="inline-flex h-7 items-center justify-center rounded-[5px] bg-brand px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-hover"
             >
               Publicar Versão
@@ -94,30 +143,44 @@ export function TopBar() {
           <>
             <button
               type="button"
+              onClick={openVersionsDrawer}
+              title="Abrir histórico de versões"
               className="inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink"
             >
               <History className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Histórico</span>
-              <strong className="font-semibold text-ink">(v2)</strong>
+              <strong className="font-semibold text-ink">(v{versionNumber})</strong>
             </button>
             <button
               type="button"
+              onClick={openCommentsDrawer}
+              title="Abrir comentários do documento"
               className="inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               <span className="hidden md:inline">Comentários</span>
-              <strong className="font-semibold text-ink">(0)</strong>
+              <strong className="font-semibold text-ink">({commentsCount})</strong>
             </button>
             <button
               type="button"
+              onClick={handleExportPdf}
+              disabled={isExportingPdf}
+              title="Baixar documento oficial em PDF"
               className="inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink"
             >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Exportar PDF</span>
+              {isExportingPdf ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {isExportingPdf ? 'Gerando...' : 'Exportar PDF'}
+              </span>
             </button>
-            {canCreateDocument ? (
+            {activeDocument?.can_edit ?? canCreateDocument ? (
               <Link
-                to={`/documents/${docId}/edit`}
+                to={editorPath}
+                title="Editar este procedimento no editor normativo"
                 className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-border-strong bg-white px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -127,7 +190,7 @@ export function TopBar() {
           </>
         ) : (
           <>
-            {/* Alternador de Visão do Catálogo: Apenas Slite (padrão) e Linear (modo Outline removido conforme decisão aprovada) */}
+            {/* Alternador de Visão do Catálogo: Slite (padrão) e Linear */}
             <div
               role="group"
               aria-label="Alternar visualização do catálogo"
@@ -165,19 +228,23 @@ export function TopBar() {
               <>
                 <button
                   type="button"
+                  onClick={openImportDocx}
+                  title="Importar manual existente em Word (.docx)"
                   className="hidden h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink sm:inline-flex"
                 >
                   <FileUp className="h-3.5 w-3.5" />
                   <span>Importar DOCX</span>
                 </button>
 
-                <Link
-                  to="/documents/POP-ERP-001/edit"
+                <button
+                  type="button"
+                  onClick={openNewDoc}
+                  title="Criar novo procedimento normativo"
                   className="inline-flex h-7 items-center gap-1.5 rounded-[5px] bg-brand px-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-hover"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Novo Manual</span>
-                </Link>
+                </button>
               </>
             ) : null}
           </>

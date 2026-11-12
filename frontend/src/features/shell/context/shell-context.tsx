@@ -1,4 +1,5 @@
 import * as React from 'react';
+import type { DocumentDetails } from '@/features/documents/api/documents-api';
 
 export type CatalogLayoutMode = 'slite' | 'linear';
 
@@ -18,6 +19,49 @@ export interface ShellContextValue {
   setCatalogLayout: (mode: CatalogLayoutMode) => void;
   customBreadcrumbs: BreadcrumbItem[] | null;
   setCustomBreadcrumbs: (items: BreadcrumbItem[] | null) => void;
+
+  // Modais e Drawers Globais
+  isSpotlightOpen: boolean;
+  setSpotlightOpen: (open: boolean) => void;
+  openSpotlight: () => void;
+  closeSpotlight: () => void;
+
+  isNewDocOpen: boolean;
+  setNewDocOpen: (open: boolean) => void;
+  openNewDoc: () => void;
+  closeNewDoc: () => void;
+
+  isImportDocxOpen: boolean;
+  setImportDocxOpen: (open: boolean) => void;
+  openImportDocx: () => void;
+  closeImportDocx: () => void;
+
+  isVersionsDrawerOpen: boolean;
+  setVersionsDrawerOpen: (open: boolean) => void;
+  openVersionsDrawer: () => void;
+  closeVersionsDrawer: () => void;
+
+  isCommentsDrawerOpen: boolean;
+  setCommentsDrawerOpen: (open: boolean) => void;
+  openCommentsDrawer: () => void;
+  closeCommentsDrawer: () => void;
+
+  isPublishDialogOpen: boolean;
+  setPublishDialogOpen: (open: boolean) => void;
+  openPublishDialog: () => void;
+  closePublishDialog: () => void;
+
+  // Estado contextual do documento ativo (para sincronização entre Leitor/Editor e TopBar)
+  activeDocument: DocumentDetails | null;
+  setActiveDocument: (doc: DocumentDetails | null) => void;
+  historicalSnapshotVersion: number | null;
+  setHistoricalSnapshotVersion: (version: number | null) => void;
+
+  // Triggers de ações delegadas do Topbar para o Editor
+  editorSaveDraftTrigger: number;
+  triggerEditorSaveDraft: () => void;
+  editorPublishTrigger: number;
+  triggerEditorPublish: () => void;
 }
 
 const CATALOG_LAYOUT_STORAGE_KEY = 'ds_catalog_layout';
@@ -46,6 +90,30 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
     null
   );
 
+  // Modais e Drawers
+  const [isSpotlightOpen, setSpotlightOpen] = React.useState(false);
+  const [isNewDocOpen, setNewDocOpen] = React.useState(false);
+  const [isImportDocxOpen, setImportDocxOpen] = React.useState(false);
+  const [isVersionsDrawerOpen, setVersionsDrawerOpen] = React.useState(false);
+  const [isCommentsDrawerOpen, setCommentsDrawerOpen] = React.useState(false);
+  const [isPublishDialogOpen, setPublishDialogOpen] = React.useState(false);
+
+  // Documento Ativo
+  const [activeDocument, setActiveDocument] = React.useState<DocumentDetails | null>(null);
+  const [historicalSnapshotVersion, setHistoricalSnapshotVersion] = React.useState<number | null>(null);
+
+  // Ações do Editor disparadas do TopBar
+  const [editorSaveDraftTrigger, setEditorSaveDraftTrigger] = React.useState(0);
+  const [editorPublishTrigger, setEditorPublishTrigger] = React.useState(0);
+
+  const triggerEditorSaveDraft = React.useCallback(() => {
+    setEditorSaveDraftTrigger((prev) => prev + 1);
+  }, []);
+
+  const triggerEditorPublish = React.useCallback(() => {
+    setEditorPublishTrigger((prev) => prev + 1);
+  }, []);
+
   const setCatalogLayout = React.useCallback((mode: CatalogLayoutMode) => {
     setCatalogLayoutState(mode);
     try {
@@ -63,6 +131,36 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
     setMobileDrawerOpen((prev) => !prev);
   }, []);
 
+  const openSpotlight = React.useCallback(() => setSpotlightOpen(true), []);
+  const closeSpotlight = React.useCallback(() => setSpotlightOpen(false), []);
+
+  const openNewDoc = React.useCallback(() => setNewDocOpen(true), []);
+  const closeNewDoc = React.useCallback(() => setNewDocOpen(false), []);
+
+  const openImportDocx = React.useCallback(() => setImportDocxOpen(true), []);
+  const closeImportDocx = React.useCallback(() => setImportDocxOpen(false), []);
+
+  const openVersionsDrawer = React.useCallback(() => setVersionsDrawerOpen(true), []);
+  const closeVersionsDrawer = React.useCallback(() => setVersionsDrawerOpen(false), []);
+
+  const openCommentsDrawer = React.useCallback(() => setCommentsDrawerOpen(true), []);
+  const closeCommentsDrawer = React.useCallback(() => setCommentsDrawerOpen(false), []);
+
+  const openPublishDialog = React.useCallback(() => setPublishDialogOpen(true), []);
+  const closePublishDialog = React.useCallback(() => setPublishDialogOpen(false), []);
+
+  // Atalho global de teclado: Ctrl+K ou Cmd+K abre a busca Spotlight
+  React.useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSpotlightOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   const value = React.useMemo<ShellContextValue>(
     () => ({
       isSidebarCollapsed,
@@ -75,6 +173,38 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
       setCatalogLayout,
       customBreadcrumbs,
       setCustomBreadcrumbs,
+      isSpotlightOpen,
+      setSpotlightOpen,
+      openSpotlight,
+      closeSpotlight,
+      isNewDocOpen,
+      setNewDocOpen,
+      openNewDoc,
+      closeNewDoc,
+      isImportDocxOpen,
+      setImportDocxOpen,
+      openImportDocx,
+      closeImportDocx,
+      isVersionsDrawerOpen,
+      setVersionsDrawerOpen,
+      openVersionsDrawer,
+      closeVersionsDrawer,
+      isCommentsDrawerOpen,
+      setCommentsDrawerOpen,
+      openCommentsDrawer,
+      closeCommentsDrawer,
+      isPublishDialogOpen,
+      setPublishDialogOpen,
+      openPublishDialog,
+      closePublishDialog,
+      activeDocument,
+      setActiveDocument,
+      historicalSnapshotVersion,
+      setHistoricalSnapshotVersion,
+      editorSaveDraftTrigger,
+      triggerEditorSaveDraft,
+      editorPublishTrigger,
+      triggerEditorPublish,
     }),
     [
       isSidebarCollapsed,
@@ -84,6 +214,30 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
       catalogLayout,
       setCatalogLayout,
       customBreadcrumbs,
+      isSpotlightOpen,
+      openSpotlight,
+      closeSpotlight,
+      isNewDocOpen,
+      openNewDoc,
+      closeNewDoc,
+      isImportDocxOpen,
+      openImportDocx,
+      closeImportDocx,
+      isVersionsDrawerOpen,
+      openVersionsDrawer,
+      closeVersionsDrawer,
+      isCommentsDrawerOpen,
+      openCommentsDrawer,
+      closeCommentsDrawer,
+      isPublishDialogOpen,
+      openPublishDialog,
+      closePublishDialog,
+      activeDocument,
+      historicalSnapshotVersion,
+      editorSaveDraftTrigger,
+      triggerEditorSaveDraft,
+      editorPublishTrigger,
+      triggerEditorPublish,
     ]
   );
 

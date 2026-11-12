@@ -1,0 +1,313 @@
+import * as React from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ShieldCheck,
+  Users,
+  FileSpreadsheet,
+  CheckCircle,
+  XCircle,
+  Download,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  LoadingState,
+  ErrorState,
+} from '@/components/layout/state-views';
+import {
+  fetchAdminUsersApi,
+  updateAdminUserStatusApi,
+  fetchAuditLogsApi,
+  type AdminUserItem,
+} from '@/features/governance/api/governance-api';
+
+export function GovernancePage() {
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = React.useState<'users' | 'audit'>('users');
+  const [userSearch, setUserSearch] = React.useState('');
+  const [auditFilter, setAuditFilter] = React.useState('');
+
+  // Usuários Administrativos
+  const {
+    data: users,
+    isLoading: isUsersLoading,
+    isError: isUsersError,
+    refetch: refetchUsers,
+  } = useQuery({
+    queryKey: ['admin', 'users'],
+    queryFn: fetchAdminUsersApi,
+    staleTime: 1000 * 60,
+  });
+
+  // Trilha de Auditoria
+  const {
+    data: auditLogs,
+    isLoading: isAuditLoading,
+    isError: isAuditError,
+    refetch: refetchAudit,
+  } = useQuery({
+    queryKey: ['admin', 'audit-logs', auditFilter],
+    queryFn: () => fetchAuditLogsApi(100, auditFilter || undefined),
+    staleTime: 1000 * 30,
+  });
+
+  const handleToggleUserStatus = async (user: AdminUserItem) => {
+    try {
+      await updateAdminUserStatusApi(user.id, !user.is_active);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+    } catch (err) {
+      console.error(err);
+      alert('Falha ao alterar status do colaborador.');
+    }
+  };
+
+  const filteredUsers = React.useMemo(() => {
+    if (!users) return [];
+    if (!userSearch.trim()) return users;
+    const q = userSearch.toLowerCase();
+    return users.filter(
+      (u) =>
+        u.display_name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
+    );
+  }, [users, userSearch]);
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      {/* Cabeçalho da Governança */}
+      <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border-default pb-5 sm:flex-row sm:items-center">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+            <ShieldCheck className="h-4 w-4 text-emerald-700" />
+            <span>Módulo Administrativo &amp; Conformidade</span>
+          </div>
+          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
+            Governança Corporativa &amp; Auditoria
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Gestão de papéis RBAC, status de colaboradores e trilha imutável de eventos normativos Di-Santinni.
+          </p>
+        </div>
+
+        {/* Abas Superiores */}
+        <div className="flex items-center gap-1 rounded-xl border border-border-default bg-surface-secondary p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+              activeTab === 'users'
+                ? 'bg-white text-ink shadow-xs'
+                : 'text-ink-secondary hover:text-ink'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Colaboradores &amp; Papéis</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('audit')}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+              activeTab === 'audit'
+                ? 'bg-white text-ink shadow-xs'
+                : 'text-ink-secondary hover:text-ink'
+            }`}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>Trilha de Auditoria</span>
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'users' ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="relative w-full max-w-xs">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+              <Input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Filtrar colaboradores..."
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchUsers()}
+              className="gap-1.5 text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Atualizar Lista</span>
+            </Button>
+          </div>
+
+          {isUsersLoading ? (
+            <LoadingState title="Carregando colaboradores e permissões corporativas..." />
+          ) : isUsersError ? (
+            <ErrorState
+              title="Erro ao carregar colaboradores"
+              message="Apenas Administradores corporativos possuem acesso a esta listagem."
+              onRetry={() => void refetchUsers()}
+            />
+          ) : (
+            <div className="overflow-hidden rounded-2xl border border-border-default bg-white shadow-xs">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border-default bg-surface-secondary text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
+                  <tr>
+                    <th className="px-4 py-3">Colaborador</th>
+                    <th className="px-4 py-3">E-mail</th>
+                    <th className="px-4 py-3">Papel Global</th>
+                    <th className="px-4 py-3">Departamentos</th>
+                    <th className="px-4 py-3 text-center">Status</th>
+                    <th className="px-4 py-3 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {filteredUsers.map((u) => (
+                    <tr key={u.id} className="hover:bg-surface-secondary/50">
+                      <td className="px-4 py-3 font-semibold text-ink">
+                        <div>{u.display_name}</div>
+                        <div className="font-mono text-[10px] text-ink-muted">@{u.username}</div>
+                      </td>
+                      <td className="px-4 py-3 text-ink-secondary">{u.email}</td>
+                      <td className="px-4 py-3">
+                        {u.is_admin ? (
+                          <span className="rounded bg-brand-subtle px-2 py-0.5 font-semibold text-brand">
+                            Administrador
+                          </span>
+                        ) : (
+                          <span className="rounded bg-surface-secondary px-2 py-0.5 text-ink-secondary">
+                            {u.global_roles.join(', ') || 'Colaborador'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-ink-secondary">
+                        {u.department_memberships.length > 0
+                          ? u.department_memberships
+                              .map((m) => `${m.department_name} (${m.roles.join('/')})`)
+                              .join(', ')
+                          : 'Acesso Geral'}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {u.is_active ? (
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                            <CheckCircle className="h-3 w-3" /> Ativo
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-semibold text-danger">
+                            <XCircle className="h-3 w-3" /> Inativo
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleToggleUserStatus(u)}
+                          className="h-6 text-[11px]"
+                        >
+                          {u.is_active ? 'Desativar' : 'Reativar'}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-ink-muted">Ação:</span>
+              <select
+                value={auditFilter}
+                onChange={(e) => setAuditFilter(e.target.value)}
+                className="h-8 rounded-md border border-border-default bg-white px-2.5 text-xs text-ink focus:outline-none"
+              >
+                <option value="">Todas as Ações</option>
+                <option value="login">Login</option>
+                <option value="document_created">Documento Criado</option>
+                <option value="draft_saved">Rascunho Salvo</option>
+                <option value="document_published">Documento Publicado</option>
+                <option value="docx_imported">Importação DOCX</option>
+                <option value="pdf_exported">PDF Exportado</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <a
+                href="/api/admin/audit-logs/export-csv"
+                download="trilha-auditoria-ds.csv"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-default bg-white px-3 text-xs font-semibold text-ink hover:bg-surface-secondary"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Exportar CSV Oficial</span>
+              </a>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refetchAudit()}
+                className="gap-1.5 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Atualizar Trilha</span>
+              </Button>
+            </div>
+          </div>
+
+          {isAuditLoading ? (
+            <LoadingState title="Carregando trilha auditável de eventos..." />
+          ) : isAuditError ? (
+            <ErrorState
+              title="Erro ao carregar registros de auditoria"
+              message="Acesso restrito à auditoria corporativa e administradores."
+              onRetry={() => void refetchAudit()}
+            />
+          ) : (
+            <div className="overflow-hidden rounded-2xl border border-border-default bg-white shadow-xs">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border-default bg-surface-secondary text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
+                  <tr>
+                    <th className="px-4 py-3">Data e Hora</th>
+                    <th className="px-4 py-3">Responsável</th>
+                    <th className="px-4 py-3">Ação</th>
+                    <th className="px-4 py-3">Detalhes</th>
+                    <th className="px-4 py-3 text-right">IP</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {auditLogs?.map((log) => (
+                    <tr key={log.id} className="hover:bg-surface-secondary/50">
+                      <td className="px-4 py-3 font-mono text-[11px] text-ink-secondary whitespace-nowrap">
+                        {log.created_at}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-ink">{log.user_name}</td>
+                      <td className="px-4 py-3">
+                        <span className="rounded bg-surface-tertiary px-2 py-0.5 font-mono text-[10px] text-ink">
+                          {log.action}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-ink-secondary">{log.details}</td>
+                      <td className="px-4 py-3 text-right font-mono text-[10px] text-ink-muted">
+                        {log.ip_address || '127.0.0.1'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

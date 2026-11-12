@@ -20,47 +20,78 @@ import { useSystemHealthQuery } from '@/features/shell/api/health-api';
 import { useAuth } from '@/features/auth/context/auth-context';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { fetchSwitchableUsersApi } from '@/features/auth/api/auth-api';
+import { useNavigationTreeQuery } from '@/features/navigation/api/navigation-api';
 import type { SwitchableUserBrief } from '@/features/auth/types/auth.types';
 import { cn } from '@/lib/utils';
 
-export interface SidebarNavDepartment {
-  slug: string;
-  name: string;
-  count: number;
-  categories?: Array<{ slug: string; name: string; count: number }>;
-}
-
-const INITIAL_DEPARTMENTS: SidebarNavDepartment[] = [
+const FALLBACK_DEPARTMENTS = [
   {
+    id: 'ti',
     slug: 'ti',
     name: 'Tecnologia da Informação',
-    count: 8,
+    document_count: 8,
     categories: [
-      { slug: 'erp-corporativo', name: 'ERP Corporativo (SAP / Protheus)', count: 3 },
-      { slug: 'crm-vendas', name: 'CRM & Gestão Comercial', count: 2 },
-      { slug: 'seguranca-informacao', name: 'Segurança da Informação', count: 2 },
+      {
+        id: 'erp',
+        slug: 'erp-corporativo',
+        name: 'ERP Corporativo (SAP / Protheus)',
+        document_count: 3,
+        documents: [
+          {
+            id: 'pop-erp-001',
+            slug: 'POP-ERP-001',
+            title: 'POP-ERP-001: Fechamento Mensal de Estoque',
+            version: 'v2',
+            department_slug: 'ti',
+            status: 'published' as const,
+          },
+        ],
+      },
+      {
+        id: 'crm',
+        slug: 'crm-vendas',
+        name: 'CRM & Gestão Comercial',
+        document_count: 2,
+        documents: [],
+      },
     ],
   },
   {
+    id: 'rh',
     slug: 'rh',
     name: 'Recursos Humanos',
-    count: 1,
+    document_count: 1,
     categories: [
-      { slug: 'onboarding', name: 'Integração & Treinamento', count: 1 },
+      {
+        id: 'onboarding',
+        slug: 'onboarding',
+        name: 'Integração & Treinamento',
+        document_count: 1,
+        documents: [],
+      },
     ],
   },
   {
+    id: 'financeiro',
     slug: 'financeiro',
     name: 'Financeiro & Controladoria',
-    count: 1,
+    document_count: 1,
     categories: [
-      { slug: 'prestacao-contas', name: 'Prestação de Contas & Reembolsos', count: 1 },
+      {
+        id: 'prestacao-contas',
+        slug: 'prestacao-contas',
+        name: 'Prestação de Contas & Reembolsos',
+        document_count: 1,
+        documents: [],
+      },
     ],
   },
   {
+    id: 'operacoes',
     slug: 'operacoes',
     name: 'Operações & Logística',
-    count: 0,
+    document_count: 0,
+    categories: [],
   },
 ];
 
@@ -71,6 +102,8 @@ export function Sidebar() {
     isSidebarCollapsed,
     isMobileDrawerOpen,
     setMobileDrawerOpen,
+    openSpotlight,
+    openNewDoc,
   } = useShell();
 
   const { user, logout, switchUser } = useAuth();
@@ -86,6 +119,65 @@ export function Sidebar() {
   const [switchableUsers, setSwitchableUsers] = React.useState<SwitchableUserBrief[]>([]);
   const [isSwitchingRole, setIsSwitchingRole] = React.useState(false);
   const userMenuContainerRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Estados de expansão dos nós da árvore (departamentos e categorias)
+  const [expandedDepts, setExpandedDepts] = React.useState<Set<string>>(new Set());
+  const [expandedCats, setExpandedCats] = React.useState<Set<string>>(new Set());
+
+  // Consulta real da árvore de navegação filtrada por RBAC
+  const { data: navTree } = useNavigationTreeQuery();
+
+  const effectiveTree = React.useMemo(() => {
+    if (Array.isArray(navTree) && navTree.length > 0) {
+      return navTree;
+    }
+    return FALLBACK_DEPARTMENTS;
+  }, [navTree]);
+
+  // Expande nós automaticamente na primeira carga
+  React.useEffect(() => {
+    if (effectiveTree.length > 0 && expandedDepts.size === 0) {
+      const depts = new Set<string>();
+      const cats = new Set<string>();
+      effectiveTree.forEach((d) => {
+        if (d.document_count > 0) {
+          depts.add(d.slug);
+          d.categories?.forEach((c) => {
+            if (c.document_count > 0) {
+              cats.add(`${d.slug}:${c.slug}`);
+            }
+          });
+        }
+      });
+      setExpandedDepts(depts);
+      setExpandedCats(cats);
+    }
+  }, [effectiveTree, expandedDepts.size]);
+
+  // Contagem total de documentos disponíveis
+  const totalDocumentsCount = React.useMemo(() => {
+    return effectiveTree.reduce((acc, d) => acc + (d.document_count ?? 0), 0);
+  }, [effectiveTree]);
+
+  const toggleDept = (slug: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedDepts((prev) => {
+      const next = new Set(prev);
+      if (next.has(slug)) next.delete(slug);
+      else next.add(slug);
+      return next;
+    });
+  };
+
+  const toggleCat = (key: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedCats((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   // Permite desabilitar o simulador em produção estrita via VITE_DISABLE_ROLE_SIMULATION=true
   const isRoleSimulationAllowed =
@@ -131,7 +223,7 @@ export function Sidebar() {
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, [isUserMenuOpen]);
 
-  // Carrega a lista de usuários para simulação de papel quando um Administrador abre o menu (apenas em dev/homologação)
+  // Carrega a lista de usuários para simulação de papel quando um Administrador abre o menu
   React.useEffect(() => {
     if (!isUserMenuOpen || !isRoleSimulationAllowed) return;
     let active = true;
@@ -139,9 +231,7 @@ export function Sidebar() {
       .then((users) => {
         if (active) setSwitchableUsers(users);
       })
-      .catch(() => {
-        // Silencioso caso a listagem falhe
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -198,7 +288,7 @@ export function Sidebar() {
         </button>
       </div>
 
-      {/* 2. Slot Real de Perfil & Sessão Autenticada (Etapa 2B — Autenticação e RBAC) */}
+      {/* 2. Slot Real de Perfil & Sessão Autenticada */}
       <div
         ref={userMenuContainerRef}
         className="relative border-b border-border-default bg-surface-secondary px-3 py-2"
@@ -233,14 +323,13 @@ export function Sidebar() {
           />
         </button>
 
-        {/* Popover de Sessão, Permissões e Alternância de Papel (Admin) */}
+        {/* Popover de Sessão, Permissões e Alternância de Papel */}
         {isUserMenuOpen && user ? (
           <div
             role="menu"
             aria-label="Opções da sessão corporativa"
             className="absolute top-full right-3 left-3 z-40 mt-1 rounded-xl border border-border-default bg-white p-2 shadow-lg"
           >
-            {/* Dados do Colaborador Autenticado */}
             <div className="border-b border-border-subtle px-2.5 py-2">
               <div className="truncate text-xs font-bold text-ink">
                 {user.display_name}
@@ -262,7 +351,6 @@ export function Sidebar() {
               ) : null}
             </div>
 
-            {/* Atalho de Governança (Exclusivo para Administradores) */}
             {isAdmin ? (
               <div className="border-b border-border-subtle py-1">
                 <Link
@@ -277,7 +365,6 @@ export function Sidebar() {
               </div>
             ) : null}
 
-            {/* Simulador de Papel RBAC (Exclusivo para Administradores em Dev/Homologação via POST /api/auth/switch-user) */}
             {isRoleSimulationAllowed && switchableUsers.length > 0 ? (
               <div className="border-b border-border-subtle py-1.5">
                 <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
@@ -309,7 +396,6 @@ export function Sidebar() {
               </div>
             ) : null}
 
-            {/* Encerrar Sessão (POST /api/auth/logout) */}
             <div className="pt-1">
               <button
                 type="button"
@@ -325,22 +411,30 @@ export function Sidebar() {
         ) : null}
       </div>
 
-      {/* 3. Ações Rápidas (Busca Rápida Ctrl+K e Novo Procedimento visível conforme RBAC) */}
+      {/* 3. Ações Rápidas: Busca Spotlight (Ctrl+K) e Novo Procedimento */}
       <div className="flex flex-col gap-2 px-3 pt-2.5 pb-1.5">
-        <div className="relative w-full">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+        <div
+          onClick={openSpotlight}
+          className="relative w-full cursor-pointer group"
+          title="Atalho: Ctrl+K ou clique para buscar"
+        >
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted group-hover:text-brand" />
           <input
             type="text"
             readOnly
             aria-label="Buscar manuais (Ctrl+K)"
             placeholder="Buscar manuais... (Ctrl+K)"
-            className="h-7 w-full cursor-pointer rounded-[5px] border border-border-default bg-white pr-2 pl-7 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
+            className="h-7 w-full cursor-pointer rounded-[5px] border border-border-default bg-white pr-2 pl-7 text-xs text-ink placeholder:text-ink-muted group-hover:border-brand focus:border-brand focus:outline-none"
           />
         </div>
 
         {canCreateDocument ? (
           <Link
-            to="/documents/POP-ERP-001/edit"
+            to="/documents/new"
+            onClick={(e) => {
+              e.preventDefault();
+              openNewDoc();
+            }}
             className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-border-strong bg-white text-xs font-semibold text-ink transition-colors hover:bg-surface-tertiary"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -349,7 +443,7 @@ export function Sidebar() {
         ) : null}
       </div>
 
-      {/* 4. Navegação Principal & Hierarquia Documental */}
+      {/* 4. Navegação Principal & Árvore Hierárquica em Cascata */}
       <div className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-2">
         {/* Seção Geral */}
         <div className="mb-3">
@@ -372,7 +466,7 @@ export function Sidebar() {
                   <span className="truncate">Todos os Manuais</span>
                 </span>
                 <span className="rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
-                  10
+                  {totalDocumentsCount}
                 </span>
               </Link>
             </li>
@@ -397,48 +491,68 @@ export function Sidebar() {
           </ul>
         </div>
 
-        {/* Seção Departamentos & Sistemas (Slot estrutural para a Árvore em Cascata da Etapa 2C) */}
+        {/* Seção Departamentos & Sistemas Real da API */}
         <div>
           <div className="px-2 py-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink-muted">
-            Departamentos & Sistemas
+            Departamentos &amp; Sistemas
           </div>
           <ul className="space-y-0.5" aria-label="Departamentos Corporativos">
-            {INITIAL_DEPARTMENTS.map((dept) => {
+            {effectiveTree.map((dept) => {
               const deptPath = `/departments/${dept.slug}`;
               const isDeptActive = location.pathname === deptPath;
-              const isDeptBranchActive = location.pathname.startsWith(`${deptPath}/`);
+              const isExpanded = expandedDepts.has(dept.slug);
 
               return (
-                <li key={dept.slug} className="space-y-0.5">
-                  <Link
-                    to={deptPath}
+                <li key={dept.id || dept.slug} className="space-y-0.5">
+                  <div
                     className={cn(
-                      'flex items-center justify-between rounded-[5px] px-2 py-1.5 text-[13px] transition-colors',
+                      'group flex items-center justify-between rounded-[5px] px-2 py-1.5 text-[13px] transition-colors',
                       isDeptActive
                         ? 'bg-surface-tertiary font-semibold text-ink'
                         : 'font-medium text-ink hover:bg-surface-tertiary/60'
                     )}
                   >
-                    <span className="flex items-center gap-2 truncate">
+                    <Link
+                      to={deptPath}
+                      className="flex min-w-0 flex-1 items-center gap-2 truncate"
+                    >
                       <Building2 className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
                       <span className="truncate">{dept.name}</span>
-                    </span>
-                    <span className="rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
-                      {dept.count}
-                    </span>
-                  </Link>
+                    </Link>
 
-                  {(isDeptActive || isDeptBranchActive || dept.slug === 'ti') &&
-                  dept.categories &&
-                  dept.categories.length > 0 ? (
-                    <ul className="ml-3.5 space-y-0.5 border-l border-border-default pl-2.5">
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                        {dept.document_count}
+                      </span>
+                      {dept.categories && dept.categories.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={(e) => toggleDept(dept.slug, e)}
+                          className="rounded p-0.5 text-ink-muted hover:bg-surface-tertiary hover:text-ink"
+                        >
+                          <ChevronDown
+                            className={cn(
+                              'h-3.5 w-3.5 transition-transform duration-150',
+                              !isExpanded && '-rotate-90'
+                            )}
+                          />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Subcategorias e Documentos */}
+                  {isExpanded && dept.categories && dept.categories.length > 0 ? (
+                    <ul className="ml-3.5 space-y-0.5 border-l border-border-default pl-2">
                       {dept.categories.map((cat) => {
+                        const catKey = `${dept.slug}:${cat.slug}`;
                         const catPath = `/departments/${dept.slug}/categories/${cat.slug}`;
                         const isCatActive = location.pathname === catPath;
+                        const isCatExpanded = expandedCats.has(catKey);
+
                         return (
-                          <li key={cat.slug}>
-                            <Link
-                              to={catPath}
+                          <li key={cat.id || cat.slug} className="space-y-0.5">
+                            <div
                               className={cn(
                                 'flex items-center justify-between rounded-[4px] px-2 py-1 text-xs transition-colors',
                                 isCatActive
@@ -446,40 +560,79 @@ export function Sidebar() {
                                   : 'text-ink-secondary hover:bg-surface-tertiary/50 hover:text-ink'
                               )}
                             >
-                              <span className="flex items-center gap-1.5 truncate">
+                              <Link
+                                to={catPath}
+                                className="flex min-w-0 flex-1 items-center gap-1.5 truncate"
+                              >
                                 <FolderKanban className="h-3 w-3 shrink-0 text-ink-muted" />
                                 <span className="truncate">{cat.name}</span>
-                              </span>
-                              <span className="text-[10.5px] text-ink-muted">
-                                {cat.count}
-                              </span>
-                            </Link>
+                              </Link>
+
+                              <div className="flex shrink-0 items-center gap-1">
+                                <span className="text-[10px] text-ink-muted">
+                                  {cat.document_count}
+                                </span>
+                                {cat.documents && cat.documents.length > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => toggleCat(catKey, e)}
+                                    className="rounded p-0.5 text-ink-muted hover:bg-surface-tertiary hover:text-ink"
+                                  >
+                                    <ChevronDown
+                                      className={cn(
+                                        'h-3 w-3 transition-transform duration-150',
+                                        !isCatExpanded && '-rotate-90'
+                                      )}
+                                    />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            {/* Documentos específicos sob a Categoria */}
+                            {isCatExpanded && cat.documents && cat.documents.length > 0 ? (
+                              <ul className="ml-3 space-y-0.5 border-l border-border-subtle pl-2">
+                                {cat.documents.map((doc) => {
+                                  const docPath = `/documents/${dept.slug}/${doc.slug}`;
+                                  const isDocActive =
+                                    location.pathname === docPath ||
+                                    location.pathname.startsWith(`${docPath}/`);
+
+                                  return (
+                                    <li key={doc.id}>
+                                      <Link
+                                        to={docPath}
+                                        title={doc.title}
+                                        className={cn(
+                                          'flex items-center justify-between rounded-[4px] px-2 py-1 text-[11.5px] transition-colors',
+                                          isDocActive
+                                            ? 'bg-brand text-white font-semibold shadow-2xs'
+                                            : 'text-ink-secondary hover:bg-surface-tertiary/60 hover:text-ink'
+                                        )}
+                                      >
+                                        <span className="flex min-w-0 items-center gap-1.5 truncate">
+                                          <FileText className="h-3 w-3 shrink-0 opacity-70" />
+                                          <span className="truncate">{doc.title}</span>
+                                        </span>
+                                        <span
+                                          className={cn(
+                                            'ml-1 shrink-0 rounded px-1 font-mono text-[9.5px]',
+                                            isDocActive
+                                              ? 'bg-white/20 text-white'
+                                              : 'bg-slate-900/5 text-ink-muted'
+                                          )}
+                                        >
+                                          {doc.version}
+                                        </span>
+                                      </Link>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            ) : null}
                           </li>
                         );
                       })}
-                      {dept.slug === 'ti' ? (
-                        <li>
-                          <Link
-                            to="/documents/POP-ERP-001"
-                            className={cn(
-                              'flex items-center justify-between rounded-[4px] px-2 py-1 text-xs transition-colors',
-                              location.pathname.startsWith('/documents/POP-ERP-001')
-                                ? 'bg-info-bg font-semibold text-info'
-                                : 'text-ink-secondary hover:bg-surface-tertiary/50 hover:text-ink'
-                            )}
-                          >
-                            <span className="flex items-center gap-1.5 truncate">
-                              <FileText className="h-3 w-3 shrink-0 text-ink-muted" />
-                              <span className="truncate">
-                                POP-ERP-001: Fechamento...
-                              </span>
-                            </span>
-                            <span className="rounded bg-slate-900/5 px-1 font-mono text-[10px] text-ink-muted">
-                              v2
-                            </span>
-                          </Link>
-                        </li>
-                      ) : null}
                     </ul>
                   ) : null}
                 </li>
@@ -495,7 +648,7 @@ export function Sidebar() {
           <div>
             <div className="text-xs font-bold text-ink">DS Conhecimento</div>
             <div className="text-[11px] text-ink-secondary">
-              Di-Santinni S/A • Governança & SOPs
+              Di-Santinni S/A • Governança &amp; SOPs
             </div>
           </div>
           <div

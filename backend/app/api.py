@@ -592,6 +592,34 @@ def list_documents(
 
     return filtered
 
+@api_router.get("/documents/lookup/{identifier}")
+def lookup_document(
+    identifier: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Permite buscar os detalhes de um documento por slug ou UUID diretamente."""
+    doc = db.query(Document).filter(
+        or_(Document.id == identifier, Document.slug == identifier)
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    return get_document_details(dept_slug=doc.department.slug, doc_slug=doc.slug, user=user, db=db)
+
+@api_router.get("/documents/lookup/{identifier}/export/pdf")
+def lookup_export_document_pdf(
+    identifier: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Permite exportar o PDF de um documento por slug ou UUID diretamente."""
+    doc = db.query(Document).filter(
+        or_(Document.id == identifier, Document.slug == identifier)
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    return export_document_pdf(dept_slug=doc.department.slug, doc_slug=doc.slug, user=user, db=db)
+
 @api_router.get("/documents/{dept_slug}/{doc_slug}")
 def get_document_details(
     dept_slug: str,

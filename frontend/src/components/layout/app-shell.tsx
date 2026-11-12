@@ -1,11 +1,17 @@
 import { Outlet } from 'react-router';
 import { Sidebar } from './sidebar';
 import { TopBar } from './topbar';
+import { SpotlightDialog } from '@/features/search/components/spotlight-dialog';
+import { NewDocumentDialog } from '@/features/documents/components/new-document-dialog';
+import { ImportDocxDialog } from '@/features/imports/components/import-docx-dialog';
+import { VersionsDrawer } from '@/features/documents/components/versions-drawer';
+import { CommentsDrawer } from '@/features/documents/components/comments-drawer';
+import { PublishVersionDialog } from '@/features/documents/components/publish-version-dialog';
 
 /**
- * Layout Shell Oficial do DS Conhecimento (Etapa 2A).
- * Estrutura composta por Sidebar responsiva (260px no desktop / Drawer em <1024px),
- * TopBar unificada (52px com Breadcrumbs e ações contextuais) e Canvas principal rolável.
+ * Layout Shell Oficial do DS Conhecimento.
+ * Estrutura composta por Sidebar responsiva, TopBar unificada com ações contextuais,
+ * Canvas principal rolável, e Modais/Drawers globais totalmente integrados à API.
  */
 export function AppShell() {
   return (
@@ -22,6 +28,14 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+
+      {/* Modais e Drawers Funcionais Globais */}
+      <SpotlightDialog />
+      <NewDocumentDialog />
+      <ImportDocxDialog />
+      <VersionsDrawer />
+      <CommentsDrawer />
+      <PublishVersionDialog />
     </div>
   );
 }

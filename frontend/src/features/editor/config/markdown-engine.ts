@@ -6,7 +6,7 @@
 // 3. Suporte completo ao Subconjunto Canônico GFM (Tabelas, Callouts, Listas, Código, Links)
 // ============================================================================
 
-import { type AnyExtension, type JSONContent, getSchema } from '@tiptap/core';
+import { type AnyExtension, type JSONContent, getSchema, generateHTML } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
@@ -319,3 +319,20 @@ export function runMarkdownRoundTrip(markdown: string) {
     isMarkdownIdempotent: md1 === md2,
   };
 }
+
+/**
+ * Converte Markdown GFM diretamente para HTML estático compatível com as classes
+ * tipográficas institucionais (.ds-prose) e ReportLab.
+ */
+export function renderMarkdownToHtml(markdown: string): string {
+  if (!markdown) return '';
+  try {
+    const ast = parseMarkdownToAst(markdown);
+    const extensions = createCorporateEditorExtensions();
+    return generateHTML(ast, extensions);
+  } catch (err) {
+    console.error('Falha ao renderizar Markdown para HTML:', err);
+    return `<div class="p-4 text-xs font-mono bg-red-50 text-red-800">${markdown}</div>`;
+  }
+}
+
