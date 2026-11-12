@@ -125,15 +125,17 @@ export function Breadcrumbs({ className }: { className?: string }) {
               {item.href && !isLast ? (
                 <Link
                   to={item.href}
-                  className="truncate text-ink-secondary transition-colors hover:text-ink"
+                  title={item.label}
+                  className="max-w-[100px] sm:max-w-[140px] md:max-w-[180px] truncate text-ink-secondary transition-colors hover:text-ink"
                 >
                   {item.label}
                 </Link>
               ) : (
                 <span
                   aria-current={isLast ? 'page' : undefined}
+                  title={item.label}
                   className={cn(
-                    'truncate',
+                    'max-w-[120px] sm:max-w-[200px] md:max-w-[320px] lg:max-w-[460px] truncate',
                     isLast
                       ? 'font-semibold text-ink'
                       : 'text-ink-secondary'

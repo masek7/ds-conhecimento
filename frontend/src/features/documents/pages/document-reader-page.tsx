@@ -21,6 +21,7 @@ import {
   type DocumentDetails,
 } from '@/features/documents/api/documents-api';
 import { renderMarkdownToHtml } from '@/features/editor/config/markdown-engine';
+import { stripDuplicateDocumentHeader } from '@/features/documents/utils/document-content-cleanup';
 
 export function DocumentReaderPage() {
   const params = useParams();
@@ -98,17 +99,27 @@ export function DocumentReaderPage() {
   }, [document, setActiveDocument, setCustomBreadcrumbs]);
 
   // Conteúdo Markdown atual ou histórico
-  const activeMarkdown = React.useMemo(() => {
+  const rawMarkdown = React.useMemo(() => {
     if (historicalSnapshotVersion !== null && historicalSnapshot) {
       return historicalSnapshot.content_markdown;
     }
     return document?.current_version?.content_markdown ?? '';
   }, [historicalSnapshotVersion, historicalSnapshot, document]);
 
-  // Renderização HTML
+  // Filtra duplicações entre o cabeçalho e o início do conteúdo, preservando títulos editoriais legítimos
+  const displayMarkdown = React.useMemo(() => {
+    if (!document) return rawMarkdown;
+    return stripDuplicateDocumentHeader(rawMarkdown, {
+      title: document.title,
+      slug: document.slug,
+      description: document.description,
+    });
+  }, [rawMarkdown, document]);
+
+  // Renderização HTML a partir do Markdown higienizado
   const contentHtml = React.useMemo(() => {
-    return renderMarkdownToHtml(activeMarkdown);
-  }, [activeMarkdown]);
+    return renderMarkdownToHtml(displayMarkdown);
+  }, [displayMarkdown]);
 
   // Extração de Títulos para o Sumário Lateral (ToC)
   const [headings, setHeadings] = React.useState<Array<{ id: string; text: string; level: number }>>([]);
@@ -202,8 +213,8 @@ export function DocumentReaderPage() {
         {/* Coluna Principal: Artigo Documental Normativo */}
         <main className={hasHeadings ? 'lg:col-span-9' : 'w-full'}>
           <div className="rounded-2xl border border-border-default bg-white p-6 shadow-xs sm:p-8">
-            {/* 3.2 Cabeçalho do Documento — Hierarquia Rigorosa */}
-            <header data-testid="document-header" className="border-b border-border-subtle pb-6">
+            {/* 3.2 Cabeçalho do Documento — Hierarquia Rigorosa com Espaçamentos Refinados */}
+            <header data-testid="document-header" className="border-b border-border-subtle pb-5">
               {/* 1 e 2: Status de Publicação + Versão e Data da Última Atualização */}
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
                 {/* 1. Status de publicação */}
@@ -232,7 +243,7 @@ export function DocumentReaderPage() {
               </div>
 
               {/* 3. Título do documento */}
-              <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+              <h1 className="mt-2.5 font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
                 {document.title}
               </h1>
 
@@ -244,7 +255,7 @@ export function DocumentReaderPage() {
               ) : null}
 
               {/* 5. Metadados: Apresentação compacta, responsiva e sem dados inventados */}
-              <div className="mt-5 flex flex-wrap items-center gap-y-2 gap-x-6 border-t border-border-subtle pt-4 text-xs">
+              <div className="mt-4 flex flex-wrap items-center gap-y-1.5 gap-x-5 border-t border-border-subtle pt-3.5 text-xs">
                 <div className="flex items-center gap-1.5">
                   <span className="text-ink-muted">Departamento:</span>
                   <span className="font-medium text-ink">{document.department.name}</span>
@@ -267,7 +278,7 @@ export function DocumentReaderPage() {
 
               {/* 6. Tags */}
               {document.tags && document.tags.length > 0 ? (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                   <TagIcon className="h-3 w-3 text-ink-muted" />
                   {document.tags.map((tag) => (
                     <span

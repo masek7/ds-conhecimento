@@ -335,4 +335,83 @@ describe('Refatoração da Interface de Visualização de Documentos (Critérios
     expect(commentsDialog).toBeInTheDocument();
     expect(screen.getByText('Validado pelo setor contábil.')).toBeInTheDocument();
   });
+
+  it('11. Elimina duplicação inicial de título entre cabeçalho e artigo, iniciando na primeira seção real', async () => {
+    const docWithDuplicateTitleInBody: DocumentDetails = {
+      ...MOCK_DOCUMENT_WITH_HEADINGS,
+      current_version: {
+        ...MOCK_DOCUMENT_WITH_HEADINGS.current_version,
+        content_markdown: `# POP-ERP-001: Fechamento Mensal de Estoque e Apuração Fiscal\n\nProcedimento operacional para conferência contábil e apuração fiscal.\n\n## 1. Objetivo\nPadronizar a rotina.`,
+      },
+    };
+
+    renderReaderTestApp('/documents/ti/POP-ERP-001', docWithDuplicateTitleInBody);
+
+    await screen.findByText('1. Objetivo');
+
+    const article = document.querySelector('article.ds-prose');
+    expect(article).not.toBeNull();
+
+    // O cabeçalho possui o H1 oficial
+    const docHeader = screen.getByTestId('document-header');
+    expect(within(docHeader).getByRole('heading', { level: 1 })).toHaveTextContent(
+      'POP-ERP-001: Fechamento Mensal de Estoque e Apuração Fiscal'
+    );
+
+    // O interior do artigo NÃO repete o H1
+    expect(within(article as HTMLElement).queryByRole('heading', { level: 1 })).toBeNull();
+    // E o artigo começa diretamente pela primeira seção H2
+    expect(within(article as HTMLElement).getByRole('heading', { level: 2 })).toHaveTextContent(
+      '1. Objetivo'
+    );
+  });
+
+  it('12. Preserva títulos editoriais H1 legítimos quando diferentes do nome cadastrado', async () => {
+    const docWithDistinctEditorialH1: DocumentDetails = {
+      ...MOCK_DOCUMENT_WITH_HEADINGS,
+      title: 'POP-TI-099: Norma de Nuvem',
+      current_version: {
+        ...MOCK_DOCUMENT_WITH_HEADINGS.current_version,
+        content_markdown: `# Guia de Melhores Práticas em Nuvem Pública\n\n## 1. Escopo\nDiretrizes de segurança.`,
+      },
+    };
+
+    renderReaderTestApp('/documents/ti/POP-TI-099', docWithDistinctEditorialH1);
+
+    await screen.findByText('1. Escopo');
+
+    const article = document.querySelector('article.ds-prose');
+    expect(article).not.toBeNull();
+
+    // Como o H1 é um título editorial legítimo diferente, ele é preservado dentro do artigo
+    expect(
+      within(article as HTMLElement).getByRole('heading', {
+        level: 1,
+        name: 'Guia de Melhores Práticas em Nuvem Pública',
+      })
+    ).toBeInTheDocument();
+  });
+
+  it('13. Trunca nomes extensos no breadcrumb com reticências e disponibiliza nome completo em tooltip (title)', async () => {
+    const docWithExtremelyLongName: DocumentDetails = {
+      ...MOCK_DOCUMENT_WITH_HEADINGS,
+      title: 'Manual Normativo Ultra Detalhado com Nome Excessivamente Longo para Teste de Truncamento no Breadcrumb Corporativo',
+    };
+
+    renderReaderTestApp('/documents/ti/POP-ERP-001', docWithExtremelyLongName);
+
+    await screen.findByText('1. Objetivo');
+
+    const breadcrumbNav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    const currentBreadcrumbSpan = within(breadcrumbNav).getByText(/Manual Normativo Ultra Detalhado/i);
+
+    // Garante que a classe de truncamento com reticências está aplicada
+    expect(currentBreadcrumbSpan.className).toContain('truncate');
+
+    // Garante que o atributo title para tooltip nativo com o nome completo está presente
+    expect(currentBreadcrumbSpan).toHaveAttribute(
+      'title',
+      'Manual Normativo Ultra Detalhado com Nome Excessivamente Longo para Teste de Truncamento no Breadcrumb Corporativo'
+    );
+  });
 });
