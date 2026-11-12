@@ -53,6 +53,45 @@ describe('Etapa 2A — Layout Shell (Sidebar Responsiva, TopBar, Breadcrumbs, Ro
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('/api/navigation/tree')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'ti',
+              name: 'Tecnologia da Informação',
+              slug: 'ti',
+              document_count: 1,
+              categories: [
+                {
+                  id: 'erp',
+                  name: 'ERP Corporativo',
+                  slug: 'erp-corporativo',
+                  is_global: false,
+                  document_count: 1,
+                  documents: [
+                    {
+                      id: 'doc-1',
+                      title: 'POP-ERP-001: Fechamento de Estoque',
+                      slug: 'POP-ERP-001',
+                      status: 'published',
+                      version: 'v2',
+                      department_slug: 'ti',
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              id: 'rh',
+              name: 'Recursos Humanos',
+              slug: 'rh',
+              document_count: 1,
+              categories: [],
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
       if (url.includes('/api/auth/users')) {
         return new Response(
           JSON.stringify([
@@ -160,7 +199,7 @@ describe('Etapa 2A — Layout Shell (Sidebar Responsiva, TopBar, Breadcrumbs, Ro
     expect(screen.getByRole('button', { name: 'Publicar Versão' })).toBeInTheDocument();
   });
 
-  it('abre e fecha o Drawer responsivo da Sidebar em telas compactas (< 1024px) via botão, backdrop, navegação e tecla Escape', () => {
+  it('abre e fecha o Drawer responsivo da Sidebar em telas compactas (< 1024px) via botão, backdrop, navegação e tecla Escape', async () => {
     renderShellWithRouter(['/']);
 
     const openDrawerBtn = screen.getByRole('button', { name: 'Abrir menu lateral' });
@@ -183,7 +222,7 @@ describe('Etapa 2A — Layout Shell (Sidebar Responsiva, TopBar, Breadcrumbs, Ro
     // Reabre e fecha automaticamente ao navegar para um departamento dentro do Drawer
     fireEvent.click(openDrawerBtn);
     const dialog = screen.getByRole('dialog', { name: 'Menu de navegação' });
-    const deptLink = within(dialog).getByRole('link', { name: /Recursos Humanos/i });
+    const deptLink = await within(dialog).findByRole('link', { name: /Recursos Humanos/i });
     fireEvent.click(deptLink);
     expect(screen.queryByRole('dialog', { name: 'Menu de navegação' })).toBeNull();
   });
