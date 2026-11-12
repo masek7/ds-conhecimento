@@ -84,18 +84,18 @@ export function Select({
           open && 'border-border-focus ring-2 ring-slate-400/20'
         )}
       >
-        <span className="flex items-center gap-2 truncate">
+        <span className="flex min-w-0 items-center gap-2">
           {selectedOption ? (
             <>
-              <span className="font-medium text-ink">{selectedOption.label}</span>
+              <span className="shrink-0 font-medium text-ink">{selectedOption.label}</span>
               {selectedOption.badge ? (
-                <span className="rounded bg-surface-tertiary px-2 py-0.5 text-xs font-medium text-ink-secondary">
+                <span className="shrink-0 whitespace-nowrap rounded bg-surface-tertiary px-2 py-0.5 text-xs font-medium text-ink-secondary">
                   {selectedOption.badge}
                 </span>
               ) : null}
             </>
           ) : (
-            <span className="text-ink-muted">{placeholder}</span>
+            <span className="truncate text-ink-muted">{placeholder}</span>
           )}
         </span>
         <ChevronDown
@@ -109,7 +109,7 @@ export function Select({
       {open ? (
         <ul
           role="listbox"
-          className="absolute left-0 z-50 mt-1.5 max-h-60 w-full overflow-auto rounded-lg border border-border-default bg-white p-1.5 shadow-lg"
+          className="ds-scrollbar absolute left-0 z-50 mt-1.5 max-h-60 min-w-full w-max max-w-[calc(100vw-2rem)] overflow-auto rounded-lg border border-border-default bg-white p-1.5 shadow-lg"
         >
           {options.map((option) => {
             const isSelected = option.value === value;
@@ -123,16 +123,16 @@ export function Select({
                   setOpen(false);
                 }}
                 className={cn(
-                  'flex cursor-pointer items-center justify-between rounded-md px-3 py-2 text-sm transition-colors',
+                  'flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm transition-colors',
                   isSelected
                     ? 'bg-surface-tertiary font-semibold text-ink'
                     : 'text-ink hover:bg-surface-secondary'
                 )}
               >
-                <span className="flex items-center gap-2 truncate">
-                  <span>{option.label}</span>
+                <span className="flex items-center gap-2">
+                  <span className="shrink-0">{option.label}</span>
                   {option.badge ? (
-                    <span className="rounded bg-surface-secondary px-2 py-0.5 text-xs font-normal text-ink-secondary">
+                    <span className="shrink-0 whitespace-nowrap rounded bg-surface-secondary px-2 py-0.5 text-xs font-normal text-ink-secondary">
                       {option.badge}
                     </span>
                   ) : null}

@@ -215,7 +215,7 @@ export function AdminUserDialog({
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
     >
-      <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh]">
+      <div className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh]">
         {/* Cabeçalho */}
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-3">
