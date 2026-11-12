@@ -98,7 +98,7 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
     // Deve redirecionar para a tela de login após o probe em /api/auth/current-user retornar 401
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Acesso ao Acervo Corporativo' })
+        screen.getByRole('heading', { name: /DS Conhecimento/i })
       ).toBeInTheDocument();
     });
 
@@ -147,7 +147,7 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
 
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Acesso ao Acervo Corporativo' })
+        screen.getByRole('heading', { name: /DS Conhecimento/i })
       ).toBeInTheDocument();
     });
 
@@ -302,7 +302,7 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
 
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Acesso ao Acervo Corporativo' })
+        screen.getByRole('heading', { name: /DS Conhecimento/i })
       ).toBeInTheDocument();
     });
   });
@@ -346,7 +346,7 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
     // Deve redirecionar automaticamente para /login exibindo o alerta de expiração de sessão
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Acesso ao Acervo Corporativo' })
+        screen.getByRole('heading', { name: /DS Conhecimento/i })
       ).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Sessão expirada ou inválida. Faça login novamente.'

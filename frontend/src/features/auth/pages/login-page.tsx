@@ -107,18 +107,10 @@ export function LoginPage() {
           <div className="flex flex-col items-center text-center">
             <div className="flex items-center gap-3">
               <BrandSymbol size={38} />
-              <div className="font-display text-lg font-medium leading-tight text-ink">
+              <h1 className="font-display text-xl font-medium leading-tight text-ink">
                 <span className="font-extrabold">DS</span> Conhecimento
-              </div>
+              </h1>
             </div>
-
-            <h1 className="mt-6 font-display text-xl font-bold tracking-tight text-ink">
-              Acesso ao Acervo Corporativo
-            </h1>
-            <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-              Autentique-se com suas credenciais institucionais para consultar manuais,
-              procedimentos operacionais e políticas normativas.
-            </p>
           </div>
 
           {/* Alerta de Erro de Credenciais ou Expiração de Sessão */}
