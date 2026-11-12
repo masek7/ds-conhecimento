@@ -9,6 +9,8 @@ import {
   Download,
   RefreshCw,
   Search,
+  UserPlus,
+  Pencil,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,12 +24,26 @@ import {
   fetchAuditLogsApi,
   type AdminUserItem,
 } from '@/features/governance/api/governance-api';
+import { AdminUserDialog } from '@/features/governance/components/admin-user-dialog';
 
 export function GovernancePage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = React.useState<'users' | 'audit'>('users');
   const [userSearch, setUserSearch] = React.useState('');
   const [auditFilter, setAuditFilter] = React.useState('');
+
+  const [isUserDialogOpen, setIsUserDialogOpen] = React.useState(false);
+  const [userToEdit, setUserToEdit] = React.useState<AdminUserItem | null>(null);
+
+  const handleOpenCreateModal = () => {
+    setUserToEdit(null);
+    setIsUserDialogOpen(true);
+  };
+
+  const handleOpenEditModal = (user: AdminUserItem) => {
+    setUserToEdit(user);
+    setIsUserDialogOpen(true);
+  };
 
   // Usuários Administrativos
   const {
@@ -136,16 +152,27 @@ export function GovernancePage() {
                 className="h-8 pl-8 text-xs"
               />
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void refetchUsers()}
-              className="gap-1.5 text-xs"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Atualizar Lista</span>
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refetchUsers()}
+                className="gap-1.5 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Atualizar Lista</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleOpenCreateModal}
+                className="gap-1.5 bg-brand text-xs font-semibold text-white hover:bg-brand-hover shadow-xs"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Novo Colaborador</span>
+              </Button>
+            </div>
           </div>
 
           {isUsersLoading ? (
@@ -214,15 +241,31 @@ export function GovernancePage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleToggleUserStatus(u)}
-                            className="h-6 text-[11px]"
-                          >
-                            {u.is_active ? 'Desativar' : 'Reativar'}
-                          </Button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleOpenEditModal(u)}
+                              className="h-6 gap-1 px-2 text-[11px] font-medium text-ink hover:bg-surface-secondary"
+                            >
+                              <Pencil className="h-3 w-3 text-ink-secondary" />
+                              <span>Editar</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void handleToggleUserStatus(u)}
+                              className={`h-6 px-2 text-[11px] font-medium ${
+                                u.is_active
+                                  ? 'text-danger hover:bg-danger-bg'
+                                  : 'text-emerald-700 hover:bg-emerald-50'
+                              }`}
+                            >
+                              {u.is_active ? 'Desativar' : 'Reativar'}
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -331,6 +374,14 @@ export function GovernancePage() {
           )}
         </div>
       )}
+
+      {/* Modal de Criação / Edição de Colaborador */}
+      <AdminUserDialog
+        isOpen={isUserDialogOpen}
+        onClose={() => setIsUserDialogOpen(false)}
+        userToEdit={userToEdit}
+        onSuccess={() => void refetchUsers()}
+      />
     </div>
   );
 }
