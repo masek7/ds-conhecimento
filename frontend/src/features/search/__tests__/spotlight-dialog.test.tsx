@@ -424,4 +424,79 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(await screen.findByTestId('doc-reader-route')).toBeInTheDocument();
   });
+
+  it('atualiza aria-activedescendant com segurança quando os resultados diminuem ou ficam vazios durante a navegação', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/auth/current-user')) {
+          return Promise.resolve(
+            new Response(JSON.stringify(ADMIN_USER), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+        if (url.includes('/api/departments')) {
+          return Promise.resolve(
+            new Response(JSON.stringify(DEPARTMENTS), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+        if (url.includes('/api/search')) {
+          if (url.includes('q=vazio')) {
+            return Promise.resolve(
+              new Response(JSON.stringify({ query: 'vazio', total: 0, results: [] }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+              })
+            );
+          }
+          if (url.includes('q=unico')) {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({ query: 'unico', total: 1, results: [SEARCH_RESULTS[0]] }),
+                { status: 200, headers: { 'content-type': 'application/json' } }
+              )
+            );
+          }
+          return Promise.resolve(
+            new Response(JSON.stringify({ query: 'pop', total: 2, results: SEARCH_RESULTS }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      })
+    );
+
+    renderSpotlight();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const input = await screen.findByRole('combobox');
+    fireEvent.change(input, { target: { value: 'pop' } });
+    await screen.findByRole('listbox');
+
+    // Move para o índice 1
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input).toHaveAttribute('aria-activedescendant', 'spotlight-option-1');
+
+    // Reduz para 1 resultado: aria-activedescendant nunca pode apontar para spotlight-option-1
+    fireEvent.change(input, { target: { value: 'unico' } });
+    await waitFor(() => {
+      expect(screen.getAllByRole('option')).toHaveLength(1);
+    });
+    expect(input).toHaveAttribute('aria-activedescendant', 'spotlight-option-0');
+    expect(document.getElementById('spotlight-option-0')).toBeInTheDocument();
+    expect(document.getElementById('spotlight-option-1')).toBeNull();
+
+    // Fica vazio: aria-activedescendant deve ser removido
+    fireEvent.change(input, { target: { value: 'vazio' } });
+    await screen.findByTestId('spotlight-empty');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+  });
 });

@@ -97,6 +97,9 @@ export function SpotlightDialog() {
   );
   const totalResults = hasCriteria ? (searchData?.total ?? results.length) : 0;
 
+  const safeSelectedIndex =
+    results.length > 0 ? Math.min(selectedIndex, results.length - 1) : 0;
+
   // Garante que selectedIndex permaneça dentro dos limites quando resultados mudarem
   React.useEffect(() => {
     setSelectedIndex(0);
@@ -105,8 +108,8 @@ export function SpotlightDialog() {
   // Scroll automático para manter o item selecionado visível
   React.useEffect(() => {
     if (results.length === 0) return;
-    optionRefs.current[selectedIndex]?.scrollIntoView?.({ block: 'nearest' });
-  }, [selectedIndex, results.length]);
+    optionRefs.current[safeSelectedIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [safeSelectedIndex, results.length]);
 
   const handleSelectItem = (item: SearchResultItem) => {
     closeSpotlight();
@@ -137,7 +140,7 @@ export function SpotlightDialog() {
       setSelectedIndex(results.length - 1);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const selected = results[selectedIndex];
+      const selected = results[safeSelectedIndex];
       if (selected) {
         handleSelectItem(selected);
       }
@@ -147,7 +150,7 @@ export function SpotlightDialog() {
   if (!isSpotlightOpen) return null;
 
   const activeOptionId =
-    results.length > 0 ? `spotlight-option-${selectedIndex}` : undefined;
+    results.length > 0 ? `spotlight-option-${safeSelectedIndex}` : undefined;
 
   return (
     <div
@@ -291,7 +294,7 @@ export function SpotlightDialog() {
               className="space-y-1"
             >
               {results.map((item, idx) => {
-                const isSelected = idx === selectedIndex;
+                const isSelected = idx === safeSelectedIndex;
                 const statusMeta = getDocumentStatusMeta(item.status);
                 return (
                   <div
