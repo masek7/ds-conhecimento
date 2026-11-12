@@ -1,7 +1,7 @@
 /**
  * Normaliza texto para comparação textual tolerante a acentuação, maiúsculas/minúsculas e pontuação.
  */
-function normalizeComparisonText(text: string): string {
+export function normalizeComparisonText(text: string): string {
   return text
     .toLowerCase()
     .normalize('NFD')
@@ -9,6 +9,31 @@ function normalizeComparisonText(text: string): string {
     .replace(/[^\w\s]/g, ' ') // Substitui pontuações por espaço
     .replace(/\s+/g, ' ') // Colapsa múltiplos espaços
     .trim();
+}
+
+/**
+ * Extrai o código corporativo do documento (ex: POP-ERP-001, PRO-RH-001, MAN-FIN-001).
+ */
+export function extractDocumentCode(text?: string | null): string | null {
+  if (!text) return null;
+  const match = text.trim().match(/^([A-Z]{2,5}(?:-[A-Z0-9]{2,5})*-\d{2,5})[:\s-]*/i);
+  return match ? match[1].toUpperCase() : null;
+}
+
+/**
+ * Extrai o nome legível e limpo do documento para exibição em breadcrumbs,
+ * removendo prefixos técnicos redundantes (ex: "POP-ERP-001: " ou slugs).
+ */
+export function extractCleanTitle(title?: string | null, slug?: string | null): string {
+  if (!title) return '';
+  let clean = title.trim();
+  // Remove código padrão institucional (ex: "POP-ERP-001: " ou "MAN-FIN-001 - ")
+  clean = clean.replace(/^([A-Z]{2,5}(?:-[A-Z0-9]{2,5})*-\d{2,5})[:\s-]*/i, '').trim();
+  // Remove slug se idêntico ao início
+  if (slug) {
+    clean = clean.replace(new RegExp(`^${slug}[:\\s-]*`, 'i'), '').trim();
+  }
+  return clean || title;
 }
 
 export interface DocumentMetadataForCleanup {
@@ -19,8 +44,8 @@ export interface DocumentMetadataForCleanup {
 
 /**
  * Remove duplicações do início do conteúdo Markdown que já são apresentadas
- * pelo cabeçalho institucional (título H1 idêntico/equivalente, bloco legado de metadados
- * e parágrafo inicial replicando a descrição cadastrada).
+ * pelo cabeçalho institucional (título H1 idêntico/equivalente pelo código ou assunto,
+ * bloco legado de metadados e parágrafo inicial replicando a descrição cadastrada).
  *
  * Preserva integralmente:
  * - Títulos H1 editoriais que sejam distintos do nome/código do documento
@@ -33,15 +58,17 @@ export function stripDuplicateDocumentHeader(
 ): string {
   if (!markdown || !doc) return markdown;
 
-  const normTitle = doc.title ? normalizeComparisonText(doc.title) : '';
-  const normSlug = doc.slug ? normalizeComparisonText(doc.slug) : '';
-  const normDesc = doc.description ? normalizeComparisonText(doc.description) : '';
+  const docTitle = doc.title?.trim() || '';
+  const docSlug = doc.slug?.trim() || '';
+  const docDesc = doc.description?.trim() || '';
 
-  // Título limpo sem o código/slug (ex: "Fechamento Mensal de Estoque..." a partir de "POP-ERP-001: Fechamento...")
-  const cleanDocTitle =
-    doc.title && doc.slug
-      ? normalizeComparisonText(doc.title.replace(new RegExp(`^${doc.slug}[:\\s-]*`, 'i'), ''))
-      : normTitle;
+  const docCode = extractDocumentCode(docTitle) || extractDocumentCode(docSlug);
+  const cleanDocTitle = extractCleanTitle(docTitle, docSlug);
+
+  const normTitle = normalizeComparisonText(docTitle);
+  const normSlug = docSlug ? normalizeComparisonText(docSlug) : '';
+  const normCleanDocTitle = normalizeComparisonText(cleanDocTitle);
+  const normDesc = docDesc ? normalizeComparisonText(docDesc) : '';
 
   const trimmed = markdown.trimStart();
 
@@ -53,26 +80,32 @@ export function stripDuplicateDocumentHeader(
   }
 
   const headingText = h1Match[1].trim();
+  const headingCode = extractDocumentCode(headingText);
+  const cleanHeading = extractCleanTitle(headingText, docSlug);
+
   const normHeading = normalizeComparisonText(headingText);
-  const cleanHeading = doc.slug
-    ? normalizeComparisonText(headingText.replace(new RegExp(`^${doc.slug}[:\\s-]*`, 'i'), ''))
-    : normHeading;
+  const normCleanHeading = normalizeComparisonText(cleanHeading);
 
-  // Verifica se o H1 é uma duplicação evidente do título ou slug do documento
-  const isExactTitle = normHeading === normTitle;
-  const isSlugMatch = normSlug ? normHeading.startsWith(normSlug) : false;
-  const isCleanTitleMatch =
-    cleanDocTitle.length >= 5 &&
-    cleanHeading.length >= 5 &&
-    (cleanDocTitle === cleanHeading ||
-      cleanDocTitle.includes(cleanHeading) ||
-      cleanHeading.includes(cleanDocTitle));
-  const isFuzzyTitleMatch =
-    normTitle.length >= 5 &&
-    normHeading.length >= 5 &&
-    (normTitle.includes(normHeading) || normHeading.includes(normTitle));
+  // Regra A: Códigos corporativos idênticos (ex: MAN-FIN-001 no título e no H1)
+  const isSameCode = Boolean(docCode && headingCode && docCode === headingCode);
 
-  const isDuplicateTitle = isExactTitle || isSlugMatch || isCleanTitleMatch || isFuzzyTitleMatch;
+  // Regra B: Título completo ou limpo idêntico
+  const isExactTitle = normHeading === normTitle || normCleanHeading === normCleanDocTitle;
+
+  // Regra C: O H1 começa com o código ou slug do documento
+  const isCodePrefixMatch = Boolean(docCode && normHeading.startsWith(docCode.toLowerCase()));
+  const isSlugPrefixMatch = Boolean(normSlug && normHeading.startsWith(normSlug));
+
+  // Regra D: Sobreposição significativa de assunto entre o H1 e o título cadastrado
+  const isHighTitleOverlap =
+    normCleanDocTitle.length >= 6 &&
+    normCleanHeading.length >= 6 &&
+    (normCleanDocTitle.includes(normCleanHeading) ||
+      normCleanHeading.includes(normCleanDocTitle) ||
+      normTitle.includes(normCleanHeading));
+
+  const isDuplicateTitle =
+    isSameCode || isExactTitle || isCodePrefixMatch || isSlugPrefixMatch || isHighTitleOverlap;
 
   if (!isDuplicateTitle) {
     // Título editorial legítimo e distinto -> Preserva integralmente!
@@ -113,7 +146,14 @@ export function stripDuplicateDocumentHeader(
       const isDescSubset =
         normBlock.length >= 15 && (normDesc.includes(normBlock) || normBlock.includes(normDesc));
 
-      if (isExactDesc || isDescSubset) {
+      // Sobreposição de vocabulário chave (> 60%)
+      const descWords = new Set(normDesc.split(' ').filter((w) => w.length > 3));
+      const blockWords = normBlock.split(' ').filter((w) => w.length > 3);
+      const commonWords = blockWords.filter((w) => descWords.has(w));
+      const isHighOverlap =
+        blockWords.length > 0 && commonWords.length / blockWords.length >= 0.6;
+
+      if (isExactDesc || isDescSubset || isHighOverlap) {
         remaining = remaining.slice(nextBlockMatch[0].length).trimStart();
       }
     }

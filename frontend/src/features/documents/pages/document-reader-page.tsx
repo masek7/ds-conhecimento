@@ -21,7 +21,10 @@ import {
   type DocumentDetails,
 } from '@/features/documents/api/documents-api';
 import { renderMarkdownToHtml } from '@/features/editor/config/markdown-engine';
-import { stripDuplicateDocumentHeader } from '@/features/documents/utils/document-content-cleanup';
+import {
+  stripDuplicateDocumentHeader,
+  extractCleanTitle,
+} from '@/features/documents/utils/document-content-cleanup';
 
 export function DocumentReaderPage() {
   const params = useParams();
@@ -72,11 +75,8 @@ export function DocumentReaderPage() {
     if (document) {
       setActiveDocument(document);
 
-      // Prioriza nome legível do documento, removendo prefixo técnico caso repita o slug
-      const cleanTitle = document.title
-        .replace(new RegExp(`^${document.slug}[:\\s-]*`, 'i'), '')
-        .trim();
-      const readableLabel = cleanTitle || document.title;
+      // Prioriza nome legível do documento, removendo códigos operacionais e prefixos técnicos
+      const readableLabel = extractCleanTitle(document.title, document.slug);
 
       setCustomBreadcrumbs([
         { label: 'Acervo Corporativo', href: '/' },

@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { stripDuplicateDocumentHeader } from '../document-content-cleanup';
+import {
+  stripDuplicateDocumentHeader,
+  extractDocumentCode,
+  extractCleanTitle,
+} from '../document-content-cleanup';
 
 describe('Limpeza e Desduplicação de Conteúdo Documental (stripDuplicateDocumentHeader)', () => {
   it('remove o título H1 inicial quando idêntico ao cabeçalho oficial', () => {
@@ -16,6 +20,22 @@ Padronizar a rotina de virada de mês no ERP.`;
     const cleaned = stripDuplicateDocumentHeader(markdown, doc);
     expect(cleaned).toBe(`## 1. Objetivo
 Padronizar a rotina de virada de mês no ERP.`);
+  });
+
+  it('remove título H1 quando o slug do banco é kebab-case e o título tem código operacional corporativo', () => {
+    const markdown = `# MAN-FIN-001: Prestação de Contas e Reembolso de Despesas
+
+## 1. Objetivo
+Regulamentar despesas em viagens corporativas.`;
+
+    const doc = {
+      title: 'MAN-FIN-001: Manual de Prestação de Contas e Reembolso de Despesas',
+      slug: 'manual-reembolso-despesas',
+    };
+
+    const cleaned = stripDuplicateDocumentHeader(markdown, doc);
+    expect(cleaned).toBe(`## 1. Objetivo
+Regulamentar despesas em viagens corporativas.`);
   });
 
   it('remove título H1 que inicia com o slug e duplica o assunto do documento', () => {
@@ -127,5 +147,19 @@ Padronizar a rotina de virada de mês.`;
     const cleaned = stripDuplicateDocumentHeader(markdown, doc);
     expect(cleaned).toBe(`## 1. Objetivo
 Padronizar a rotina de virada de mês.`);
+  });
+
+  it('extrai corretamente códigos corporativos e limpa títulos para breadcrumbs', () => {
+    expect(extractDocumentCode('POP-ERP-001: Fechamento de Estoque')).toBe('POP-ERP-001');
+    expect(extractDocumentCode('MAN-FIN-001 - Manual de Contas')).toBe('MAN-FIN-001');
+    expect(extractDocumentCode('PRO-RH-001')).toBe('PRO-RH-001');
+    expect(extractDocumentCode('Manual sem código')).toBeNull();
+
+    expect(extractCleanTitle('POP-ERP-001: Fechamento Mensal de Estoque', 'fechamento-estoque')).toBe(
+      'Fechamento Mensal de Estoque',
+    );
+    expect(extractCleanTitle('MAN-FIN-001 - Manual de Reembolso', 'manual-reembolso')).toBe(
+      'Manual de Reembolso',
+    );
   });
 });
