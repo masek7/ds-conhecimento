@@ -31,7 +31,7 @@ export function GovernancePage() {
 
   // Usuários Administrativos
   const {
-    data: users,
+    data: users = [],
     isLoading: isUsersLoading,
     isError: isUsersError,
     refetch: refetchUsers,
@@ -43,7 +43,7 @@ export function GovernancePage() {
 
   // Trilha de Auditoria
   const {
-    data: auditLogs,
+    data: auditData,
     isLoading: isAuditLoading,
     isError: isAuditError,
     refetch: refetchAudit,
@@ -52,6 +52,8 @@ export function GovernancePage() {
     queryFn: () => fetchAuditLogsApi(100, auditFilter || undefined),
     staleTime: 1000 * 30,
   });
+
+  const auditLogs = auditData?.logs ?? [];
 
   const handleToggleUserStatus = async (user: AdminUserItem) => {
     try {
@@ -64,14 +66,14 @@ export function GovernancePage() {
   };
 
   const filteredUsers = React.useMemo(() => {
-    if (!users) return [];
+    if (!Array.isArray(users)) return [];
     if (!userSearch.trim()) return users;
     const q = userSearch.toLowerCase();
     return users.filter(
       (u) =>
-        u.display_name.toLowerCase().includes(q) ||
-        u.username.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q)
+        (u.display_name && u.display_name.toLowerCase().includes(q)) ||
+        (u.username && u.username.toLowerCase().includes(q)) ||
+        (u.email && u.email.toLowerCase().includes(q))
     );
   }, [users, userSearch]);
 
@@ -168,55 +170,63 @@ export function GovernancePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
-                  {filteredUsers.map((u) => (
-                    <tr key={u.id} className="hover:bg-surface-secondary/50">
-                      <td className="px-4 py-3 font-semibold text-ink">
-                        <div>{u.display_name}</div>
-                        <div className="font-mono text-[10px] text-ink-muted">@{u.username}</div>
-                      </td>
-                      <td className="px-4 py-3 text-ink-secondary">{u.email}</td>
-                      <td className="px-4 py-3">
-                        {u.is_admin ? (
-                          <span className="rounded bg-brand-subtle px-2 py-0.5 font-semibold text-brand">
-                            Administrador
-                          </span>
-                        ) : (
-                          <span className="rounded bg-surface-secondary px-2 py-0.5 text-ink-secondary">
-                            {u.global_roles.join(', ') || 'Colaborador'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-ink-secondary">
-                        {u.department_memberships.length > 0
-                          ? u.department_memberships
-                              .map((m) => `${m.department_name} (${m.roles.join('/')})`)
-                              .join(', ')
-                          : 'Acesso Geral'}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {u.is_active ? (
-                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                            <CheckCircle className="h-3 w-3" /> Ativo
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 font-semibold text-danger">
-                            <XCircle className="h-3 w-3" /> Inativo
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleToggleUserStatus(u)}
-                          className="h-6 text-[11px]"
-                        >
-                          {u.is_active ? 'Desativar' : 'Reativar'}
-                        </Button>
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-ink-muted">
+                        Nenhum colaborador encontrado com os critérios de filtro.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredUsers.map((u) => (
+                      <tr key={u.id} className="hover:bg-surface-secondary/50">
+                        <td className="px-4 py-3 font-semibold text-ink">
+                          <div>{u.display_name}</div>
+                          <div className="font-mono text-[10px] text-ink-muted">@{u.username}</div>
+                        </td>
+                        <td className="px-4 py-3 text-ink-secondary">{u.email || '-'}</td>
+                        <td className="px-4 py-3">
+                          {u.is_admin ? (
+                            <span className="rounded bg-brand-subtle px-2 py-0.5 font-semibold text-brand">
+                              Administrador
+                            </span>
+                          ) : (
+                            <span className="rounded bg-surface-secondary px-2 py-0.5 text-ink-secondary">
+                              {Array.isArray(u.global_roles) && u.global_roles.length > 0
+                                ? u.global_roles.join(', ')
+                                : 'Colaborador'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-ink-secondary">
+                          {Array.isArray(u.departments) && u.departments.length > 0
+                            ? u.departments.join(', ')
+                            : 'Acesso Geral'}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {u.is_active ? (
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                              <CheckCircle className="h-3 w-3" /> Ativo
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 font-semibold text-danger">
+                              <XCircle className="h-3 w-3" /> Inativo
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleToggleUserStatus(u)}
+                            className="h-6 text-[11px]"
+                          >
+                            {u.is_active ? 'Desativar' : 'Reativar'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -233,18 +243,19 @@ export function GovernancePage() {
                 className="h-8 rounded-md border border-border-default bg-white px-2.5 text-xs text-ink focus:outline-none"
               >
                 <option value="">Todas as Ações</option>
-                <option value="login">Login</option>
-                <option value="document_created">Documento Criado</option>
-                <option value="draft_saved">Rascunho Salvo</option>
-                <option value="document_published">Documento Publicado</option>
-                <option value="docx_imported">Importação DOCX</option>
-                <option value="pdf_exported">PDF Exportado</option>
+                <option value="auth.login">Login</option>
+                <option value="auth.logout">Logout</option>
+                <option value="auth.switch_user">Troca de Usuário</option>
+                <option value="DOCUMENT_CREATE">Documento Criado</option>
+                <option value="DOCUMENT_EDIT">Rascunho Salvo</option>
+                <option value="DOCUMENT_IMPORT_DOCX">Importação DOCX</option>
+                <option value="DOCUMENT_EXPORT_PDF">PDF Exportado</option>
               </select>
             </div>
 
             <div className="flex items-center gap-2">
               <a
-                href="/api/admin/audit-logs/export-csv"
+                href="/api/admin/audit/export/csv"
                 download="trilha-auditoria-ds.csv"
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-default bg-white px-3 text-xs font-semibold text-ink hover:bg-surface-secondary"
               >
@@ -285,23 +296,35 @@ export function GovernancePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
-                  {auditLogs?.map((log) => (
-                    <tr key={log.id} className="hover:bg-surface-secondary/50">
-                      <td className="px-4 py-3 font-mono text-[11px] text-ink-secondary whitespace-nowrap">
-                        {log.created_at}
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-ink">{log.user_name}</td>
-                      <td className="px-4 py-3">
-                        <span className="rounded bg-surface-tertiary px-2 py-0.5 font-mono text-[10px] text-ink">
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-ink-secondary">{log.details}</td>
-                      <td className="px-4 py-3 text-right font-mono text-[10px] text-ink-muted">
-                        {log.ip_address || '127.0.0.1'}
+                  {auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-ink-muted">
+                        Nenhum registro de auditoria encontrado.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-surface-secondary/50">
+                        <td className="px-4 py-3 font-mono text-[11px] text-ink-secondary whitespace-nowrap">
+                          {log.created_at || '-'}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-ink">{log.actor}</td>
+                        <td className="px-4 py-3">
+                          <span className="rounded bg-surface-tertiary px-2 py-0.5 font-mono text-[10px] text-ink">
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-ink-secondary font-mono text-[11px] max-w-md truncate">
+                          {typeof log.details === 'object' && log.details !== null
+                            ? JSON.stringify(log.details)
+                            : String(log.details || '-')}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-[10px] text-ink-muted">
+                          {log.ip_address || '127.0.0.1'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
