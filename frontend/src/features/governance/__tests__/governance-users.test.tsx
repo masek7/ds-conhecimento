@@ -157,4 +157,36 @@ describe('Governança Corporativa — Gestão de Usuários (Criação, Edição 
       );
     });
   });
+
+  it('permite alternar papel global usando o Select customizado e vincular departamentos com Checkbox oficial', async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('Carlos Silva (Administrador)')).toBeInTheDocument();
+    });
+
+    // Abre o modal de cadastro
+    fireEvent.click(screen.getByRole('button', { name: /novo colaborador/i }));
+
+    // Verifica que o Select customizado unificado está presente
+    const globalRoleCombobox = screen.getByRole('combobox', { name: /papel global/i });
+    expect(globalRoleCombobox).toBeInTheDocument();
+
+    // Abre o Select
+    fireEvent.click(globalRoleCombobox);
+
+    // Seleciona a opção "Editor" no listbox customizado
+    const editorOption = screen.getByRole('option', { name: /editor/i });
+    fireEvent.click(editorOption);
+
+    // Verifica que o combobox agora reflete "Editor"
+    expect(globalRoleCombobox).toHaveTextContent(/editor/i);
+
+    // Localiza e clica no checkbox customizado de Tecnologia da Informação
+    const tiCheckbox = screen.getByRole('checkbox', { name: /vincular ao departamento tecnologia da informação/i });
+    expect(tiCheckbox).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(tiCheckbox);
+    expect(tiCheckbox).toHaveAttribute('aria-checked', 'true');
+  });
 });

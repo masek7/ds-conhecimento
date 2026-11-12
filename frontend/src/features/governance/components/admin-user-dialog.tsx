@@ -2,12 +2,15 @@ import * as React from 'react';
 import { X, UserPlus, UserCog, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, type SelectOption } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { useDepartmentsQuery } from '@/features/departments/api/departments-api';
 import {
   createAdminUserApi,
   updateAdminUserApi,
   type AdminUserItem,
 } from '@/features/governance/api/governance-api';
+import { cn } from '@/lib/utils';
 
 const DEFAULT_DEPARTMENTS = [
   'Tecnologia da Informação',
@@ -16,15 +19,15 @@ const DEFAULT_DEPARTMENTS = [
   'Operações & Logística',
 ];
 
-const GLOBAL_ROLES = [
-  { value: 'Leitor', label: 'Leitor (Apenas Consulta)' },
-  { value: 'Editor', label: 'Editor (Cria e Edita Rascunhos)' },
-  { value: 'Revisor', label: 'Revisor (Revisa Conteúdo)' },
-  { value: 'Aprovador', label: 'Aprovador (Homologa e Publica)' },
-  { value: 'Administrador', label: 'Administrador Pleno' },
+const GLOBAL_ROLES: SelectOption[] = [
+  { value: 'Leitor', label: 'Leitor', badge: 'Apenas Consulta' },
+  { value: 'Editor', label: 'Editor', badge: 'Cria e Edita Rascunhos' },
+  { value: 'Revisor', label: 'Revisor', badge: 'Revisa Conteúdo' },
+  { value: 'Aprovador', label: 'Aprovador', badge: 'Homologa e Publica' },
+  { value: 'Administrador', label: 'Administrador', badge: 'Administrador Pleno' },
 ];
 
-const DEPT_ROLES = [
+const DEPT_ROLES: SelectOption[] = [
   { value: 'Leitor', label: 'Leitor' },
   { value: 'Editor', label: 'Editor' },
   { value: 'Revisor', label: 'Revisor' },
@@ -252,7 +255,7 @@ export function AdminUserDialog({
           {/* Linha 1: Username & Nome Completo */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
+              <label className="block text-xs font-semibold text-ink mb-1.5">
                 Nome de Usuário (@login) *
               </label>
               <Input
@@ -262,7 +265,7 @@ export function AdminUserDialog({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="ex: rodrigo.silva"
-                className="h-8 text-xs font-mono"
+                className="font-mono"
               />
               <span className="mt-1 block text-[10.5px] text-ink-muted">
                 {isEditing
@@ -272,7 +275,7 @@ export function AdminUserDialog({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
+              <label className="block text-xs font-semibold text-ink mb-1.5">
                 Nome Completo *
               </label>
               <Input
@@ -282,14 +285,13 @@ export function AdminUserDialog({
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="ex: Rodrigo Silva"
-                className="h-8 text-xs"
               />
             </div>
           </div>
 
           {/* Linha 2: E-mail Corporativo */}
           <div>
-            <label className="block text-xs font-semibold text-ink mb-1">
+            <label className="block text-xs font-semibold text-ink mb-1.5">
               E-mail Corporativo
             </label>
             <Input
@@ -298,13 +300,12 @@ export function AdminUserDialog({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="ex: rodrigo.silva@disantinni.com.br"
-              className="h-8 text-xs"
             />
           </div>
 
           {/* Linha 3: Senha de Acesso */}
           <div>
-            <label className="block text-xs font-semibold text-ink mb-1">
+            <label className="block text-xs font-semibold text-ink mb-1.5">
               {isEditing ? 'Redefinir Senha (Opcional)' : 'Senha Provisória de Acesso *'}
             </label>
             <Input
@@ -318,7 +319,6 @@ export function AdminUserDialog({
                   ? 'Deixe em branco para manter a senha atual'
                   : 'Mínimo de 6 caracteres'
               }
-              className="h-8 text-xs"
             />
             {isEditing ? (
               <span className="mt-1 block text-[10.5px] text-ink-muted">
@@ -327,107 +327,100 @@ export function AdminUserDialog({
             ) : null}
           </div>
 
-          {/* Linha 4: Permissões Globais e Papéis */}
-          <div className="rounded-xl border border-border-default bg-surface-secondary/40 p-3.5 space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Linha 4: Permissões Globais e Papéis com Selects Customizados */}
+          <div className="rounded-xl border border-border-default bg-surface-secondary/40 p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-3">
               <div>
                 <span className="text-xs font-bold text-ink">Acesso Administrador Global</span>
                 <p className="text-[11px] text-ink-secondary">
                   Permite gerenciar usuários, papéis e visualizar a trilha de auditoria
                 </p>
               </div>
-              <input
-                type="checkbox"
+              <Checkbox
                 id="admin-form-is-admin"
                 checked={isAdmin}
                 disabled={isSubmitting}
-                onChange={(e) => handleAdminCheckboxChange(e.target.checked)}
-                className="h-4 w-4 rounded border-border-strong text-brand focus:ring-brand"
+                ariaLabel="Acesso Administrador Global"
+                onCheckedChange={handleAdminCheckboxChange}
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border-subtle">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3 border-t border-border-subtle">
               <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
+                <label className="block text-xs font-semibold text-ink mb-1.5">
                   Papel Global
                 </label>
-                <select
+                <Select
                   value={globalRole}
                   disabled={isAdmin || isSubmitting}
-                  onChange={(e) => setGlobalRole(e.target.value)}
-                  className="h-8 w-full rounded-md border border-border-default bg-white px-2.5 text-xs text-ink focus:outline-none disabled:bg-surface-secondary disabled:text-ink-muted"
-                >
-                  {GLOBAL_ROLES.map((r) => (
-                    <option key={r.value} value={r.value}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setGlobalRole}
+                  options={GLOBAL_ROLES}
+                  ariaLabel="Papel Global do Colaborador"
+                />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
+                <label className="block text-xs font-semibold text-ink mb-1.5">
                   Papel nos Departamentos
                 </label>
-                <select
+                <Select
                   value={deptRole}
                   disabled={isSubmitting}
-                  onChange={(e) => setDeptRole(e.target.value)}
-                  className="h-8 w-full rounded-md border border-border-default bg-white px-2.5 text-xs text-ink focus:outline-none"
-                >
-                  {DEPT_ROLES.map((r) => (
-                    <option key={r.value} value={r.value}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setDeptRole}
+                  options={DEPT_ROLES}
+                  ariaLabel="Papel Padrão nos Departamentos"
+                />
               </div>
             </div>
           </div>
 
-          {/* Linha 5: Departamentos Vinculados */}
+          {/* Linha 5: Departamentos Vinculados com Checkboxes Oficiais */}
           <div>
             <label className="block text-xs font-semibold text-ink mb-1.5">
               Departamentos Vinculados
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-border-default bg-white p-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-border-default bg-white p-3 shadow-2xs">
               {availableDepartments.map((deptName) => {
                 const checked = selectedDepts.includes(deptName);
                 return (
-                  <label
+                  <div
                     key={deptName}
-                    className="flex items-center gap-2 text-xs text-ink cursor-pointer hover:text-brand"
+                    onClick={() => !isSubmitting && toggleDepartment(deptName)}
+                    className={cn(
+                      'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs cursor-pointer transition-colors select-none',
+                      checked
+                        ? 'bg-surface-secondary/90 font-semibold text-ink shadow-2xs'
+                        : 'text-ink-secondary hover:bg-surface-secondary/60 hover:text-ink'
+                    )}
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={checked}
                       disabled={isSubmitting}
-                      onChange={() => toggleDepartment(deptName)}
-                      className="h-3.5 w-3.5 rounded border-border-strong text-brand focus:ring-brand"
+                      ariaLabel={`Vincular ao departamento ${deptName}`}
+                      onCheckedChange={() => toggleDepartment(deptName)}
                     />
                     <span className="truncate">{deptName}</span>
-                  </label>
+                  </div>
                 );
               })}
             </div>
           </div>
 
           {/* Linha 6: Status Ativo */}
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              type="checkbox"
+          <div
+            onClick={() => !isSubmitting && setIsActive(!isActive)}
+            className="flex items-center gap-2.5 pt-1 cursor-pointer select-none"
+          >
+            <Checkbox
               id="admin-form-is-active"
               checked={isActive}
               disabled={isSubmitting}
-              onChange={(e) => setIsActive(e.target.checked)}
-              className="h-4 w-4 rounded border-border-strong text-brand focus:ring-brand"
+              ariaLabel="Conta de usuário ativa no sistema"
+              onCheckedChange={setIsActive}
             />
-            <label
-              htmlFor="admin-form-is-active"
-              className="text-xs font-medium text-ink cursor-pointer"
-            >
+            <span className="text-xs font-medium text-ink">
               Conta de usuário ativa no sistema corporativo
-            </label>
+            </span>
           </div>
 
           {/* Rodapé com Ações */}
@@ -446,7 +439,7 @@ export function AdminUserDialog({
               type="submit"
               size="sm"
               disabled={isSubmitting}
-              className="gap-1.5 bg-brand text-xs font-semibold text-white hover:bg-brand-hover"
+              className="gap-1.5 bg-brand text-xs font-semibold text-white hover:bg-brand-hover shadow-xs"
             >
               {isSubmitting ? (
                 <>

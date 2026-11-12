@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import {
   LoadingState,
   ErrorState,
@@ -280,20 +281,21 @@ export function GovernancePage() {
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-ink-muted">Ação:</span>
-              <select
+              <Select
                 value={auditFilter}
-                onChange={(e) => setAuditFilter(e.target.value)}
-                className="h-8 rounded-md border border-border-default bg-white px-2.5 text-xs text-ink focus:outline-none"
-              >
-                <option value="">Todas as Ações</option>
-                <option value="auth.login">Login</option>
-                <option value="auth.logout">Logout</option>
-                <option value="auth.switch_user">Troca de Usuário</option>
-                <option value="DOCUMENT_CREATE">Documento Criado</option>
-                <option value="DOCUMENT_EDIT">Rascunho Salvo</option>
-                <option value="DOCUMENT_IMPORT_DOCX">Importação DOCX</option>
-                <option value="DOCUMENT_EXPORT_PDF">PDF Exportado</option>
-              </select>
+                onChange={setAuditFilter}
+                options={[
+                  { value: '', label: 'Todas as Ações' },
+                  { value: 'auth.login', label: 'Login (auth.login)' },
+                  { value: 'auth.logout', label: 'Logout (auth.logout)' },
+                  { value: 'auth.switch_user', label: 'Troca de Usuário (auth.switch_user)' },
+                  { value: 'DOCUMENT_CREATE', label: 'Documento Criado' },
+                  { value: 'DOCUMENT_EDIT', label: 'Rascunho Salvo' },
+                  { value: 'DOCUMENT_IMPORT_DOCX', label: 'Importação DOCX' },
+                  { value: 'DOCUMENT_EXPORT_PDF', label: 'PDF Exportado' },
+                ]}
+                className="w-56"
+              />
             </div>
 
             <div className="flex items-center gap-2">
