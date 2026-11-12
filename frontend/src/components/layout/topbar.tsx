@@ -177,7 +177,7 @@ export function TopBar() {
                 {isExportingPdf ? 'Gerando...' : 'Exportar PDF'}
               </span>
             </button>
-            {activeDocument?.can_edit ?? canCreateDocument ? (
+            {(activeDocument ? activeDocument.can_edit : canCreateDocument) ? (
               <Link
                 to={editorPath}
                 title="Editar este procedimento no editor normativo"
