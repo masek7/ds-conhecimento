@@ -86,6 +86,20 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
           { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
+      if (url.includes('/api/navigation/tree')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 1,
+              name: 'Tecnologia da Informação',
+              slug: 'ti',
+              document_count: 1,
+              categories: [],
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
       return new Response(
         JSON.stringify({ status: 'healthy', service: 'ds-conhecimento', database: 'connected' }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -114,7 +128,7 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
     // Deve redirecionar de volta para /departments/ti com o usuário real Carlos Silva na Sidebar
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Departamento: TI' })
+        screen.getByRole('heading', { name: 'Departamento: Tecnologia da Informação' })
       ).toBeInTheDocument();
     });
 
@@ -174,6 +188,20 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
+      }
+      if (url.includes('/api/navigation/tree')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 1,
+              name: 'Tecnologia da Informação',
+              slug: 'ti',
+              document_count: 1,
+              categories: [],
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
       }
       return new Response(
         JSON.stringify({ status: 'healthy', service: 'ds-conhecimento', database: 'connected' }),
@@ -255,6 +283,20 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
           { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
+      if (url.includes('/api/navigation/tree')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 1,
+              name: 'Tecnologia da Informação',
+              slug: 'ti',
+              document_count: 1,
+              categories: [],
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
       return new Response(
         JSON.stringify({ status: 'healthy', service: 'ds-conhecimento', database: 'connected' }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -322,6 +364,20 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
             detail: 'Sessão expirada ou inválida. Faça login novamente.',
           }),
           { status: 401, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/navigation/tree')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 1,
+              name: 'Tecnologia da Informação',
+              slug: 'ti',
+              document_count: 1,
+              categories: [],
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
       return new Response(

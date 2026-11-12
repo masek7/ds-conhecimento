@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   RefreshCw,
   Search,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -17,9 +18,12 @@ import {
   ErrorState,
   EmptyState,
 } from '@/components/layout/state-views';
+import { useAuth } from '@/features/auth/context/auth-context';
 import { useShell } from '@/features/shell/context/shell-context';
 import { useSystemHealthQuery } from '@/features/shell/api/health-api';
-import { useDocumentsQuery, type CatalogDocument } from '@/features/documents/api/documents-api';
+import { useNavigationTreeQuery } from '@/features/navigation/api/navigation-api';
+import { useDocumentsQuery } from '@/features/documents/api/documents-api';
+import { getDocumentStatusMeta } from '@/features/documents/utils/document-status';
 import { cn } from '@/lib/utils';
 
 export type PreviewStateMode = 'normal' | 'loading' | 'error' | 'empty';
@@ -29,83 +33,13 @@ export interface CatalogPageProps {
   initialPreviewState?: PreviewStateMode;
 }
 
-const SAMPLE_FALLBACK_DOCUMENTS: CatalogDocument[] = [
-  {
-    id: 'pop-erp-001',
-    slug: 'POP-ERP-001',
-    title: 'POP-ERP-001: Fechamento Mensal de Estoque e Apuração Fiscal',
-    department_name: 'Tecnologia da Informação',
-    department_slug: 'ti',
-    category_name: 'ERP Corporativo (SAP / Protheus)',
-    published_version_number: 2,
-    latest_version_number: 2,
-    status: 'published',
-    updated_at: 'Homologado • Controladoria & TI',
-    tags: ['sap', 'fechamento', 'fiscal'],
-    can_edit: true,
-    can_publish: true,
-  },
-  {
-    id: 'pop-erp-003',
-    slug: 'POP-ERP-003',
-    title: 'POP-ERP-003: Alçadas de Aprovação de Pedidos de Compra',
-    department_name: 'Tecnologia da Informação',
-    department_slug: 'ti',
-    category_name: 'ERP Corporativo (SAP / Protheus)',
-    published_version_number: 1,
-    latest_version_number: 1,
-    status: 'published',
-    updated_at: 'Homologado • Suprimentos & TI',
-    tags: ['compras', 'sap'],
-    can_edit: true,
-    can_publish: true,
-  },
-  {
-    id: 'pop-crm-002',
-    slug: 'POP-CRM-002',
-    title: 'POP-CRM-002: Fluxo de Transição de Oportunidade para Cliente',
-    department_name: 'Tecnologia da Informação',
-    department_slug: 'ti',
-    category_name: 'CRM & Gestão Comercial',
-    published_version_number: null,
-    latest_version_number: 1,
-    status: 'in_review',
-    updated_at: 'Em Revisão • Comercial',
-    tags: ['crm', 'vendas'],
-    can_edit: true,
-    can_publish: false,
-  },
-  {
-    id: 'pro-rh-001',
-    slug: 'PRO-RH-001',
-    title: 'PRO-RH-001: Procedimento Operacional Padrão de Integração (Onboarding)',
-    department_name: 'Recursos Humanos',
-    department_slug: 'rh',
-    category_name: 'Integração & Treinamento',
-    published_version_number: 1,
-    latest_version_number: 1,
-    status: 'published',
-    updated_at: 'Homologado • Gestão de Pessoas',
-    tags: ['onboarding', 'rh'],
-    can_edit: true,
-    can_publish: true,
-  },
-  {
-    id: 'man-fin-001',
-    slug: 'MAN-FIN-001',
-    title: 'MAN-FIN-001: Manual de Prestação de Contas e Reembolso de Despesas',
-    department_name: 'Financeiro & Controladoria',
-    department_slug: 'financeiro',
-    category_name: 'Prestação de Contas & Reembolsos',
-    published_version_number: 1,
-    latest_version_number: 1,
-    status: 'published',
-    updated_at: 'Homologado • Tesouraria',
-    tags: ['reembolso', 'despesas'],
-    can_edit: true,
-    can_publish: true,
-  },
-];
+const CATALOG_STATUS_FILTERS = [
+  { id: 'all', label: 'Todos' },
+  { id: 'published', label: 'Publicados' },
+  { id: 'in_review', label: 'Em revisão' },
+  { id: 'draft', label: 'Rascunhos' },
+  { id: 'archived', label: 'Arquivados' },
+] as const;
 
 export function CatalogPage({
   enableStatePreviewControls = import.meta.env.MODE === 'test' ||
@@ -113,12 +47,23 @@ export function CatalogPage({
   initialPreviewState = 'normal',
 }: CatalogPageProps = {}) {
   const { deptSlug, catSlug } = useParams();
+  const { user } = useAuth();
   const { catalogLayout } = useShell();
 
   const [previewState, setPreviewState] =
     React.useState<PreviewStateMode>(initialPreviewState);
   const [statusFilter, setStatusFilter] = React.useState('all');
   const [searchQuery, setSearchQuery] = React.useState('');
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const { data: navTree, isLoading: isNavLoading } = useNavigationTreeQuery();
 
   const {
     data: documents,
@@ -129,7 +74,8 @@ export function CatalogPage({
     dept: deptSlug,
     cat: catSlug,
     status: statusFilter,
-    search: searchQuery,
+    search: debouncedSearch,
+    userId: user?.id,
   });
 
   const {
@@ -139,25 +85,39 @@ export function CatalogPage({
     refetch: refetchHealth,
   } = useSystemHealthQuery();
 
-  // Documentos efetivos (API real com fallback gracioso para mock/offline)
-  const effectiveDocs = React.useMemo(() => {
-    if (Array.isArray(documents) && documents.length > 0) {
-      return documents;
+  const effectiveDocs = React.useMemo(
+    () => (Array.isArray(documents) ? documents : []),
+    [documents]
+  );
+
+  const pageTitle = React.useMemo(() => {
+    if (!deptSlug && !catSlug) {
+      return 'Acervo Corporativo de Manuais & POPs';
     }
-    return SAMPLE_FALLBACK_DOCUMENTS.filter((doc) => {
-      if (deptSlug && doc.department_slug !== deptSlug) return false;
-      if (statusFilter !== 'all' && doc.status !== statusFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          doc.title.toLowerCase().includes(q) ||
-          doc.slug.toLowerCase().includes(q) ||
-          doc.tags.some((t) => t.toLowerCase().includes(q))
-        );
-      }
-      return true;
-    });
-  }, [documents, deptSlug, statusFilter, searchQuery]);
+
+    const tree = Array.isArray(navTree) ? navTree : [];
+    const matchedDept = deptSlug ? tree.find((d) => d.slug === deptSlug) : undefined;
+
+    if (catSlug) {
+      const matchedCat = matchedDept?.categories?.find((c) => c.slug === catSlug);
+      if (matchedCat) return `Sistema: ${matchedCat.name}`;
+      if (isNavLoading) return 'Carregando sistema...';
+      return 'Sistema não encontrado';
+    }
+
+    if (matchedDept) return `Departamento: ${matchedDept.name}`;
+    if (isNavLoading) return 'Carregando departamento...';
+    return 'Departamento não encontrado';
+  }, [deptSlug, catSlug, navTree, isNavLoading]);
+
+  const hasActiveFilters = statusFilter !== 'all' || searchQuery.trim().length > 0;
+
+  const handleClearFilters = () => {
+    setStatusFilter('all');
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setPreviewState('normal');
+  };
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
@@ -169,11 +129,7 @@ export function CatalogPage({
             <span>Base Oficial de Conhecimento</span>
           </div>
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
-            {catSlug
-              ? `Sistema: ${catSlug.toUpperCase()}`
-              : deptSlug
-                ? `Departamento: ${deptSlug.toUpperCase()}`
-                : 'Acervo Corporativo de Manuais & POPs'}
+            {pageTitle}
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
             Documentação normativa, procedimentos operacionais padrão e políticas auditáveis Di-Santinni.
@@ -230,16 +186,8 @@ export function CatalogPage({
           title="Nenhum procedimento encontrado"
           description="Não existem procedimentos registrados correspondentes aos critérios de filtro selecionados."
           action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setStatusFilter('all');
-                setSearchQuery('');
-                setPreviewState('normal');
-              }}
-            >
-              Redefinir Filtros
+            <Button variant="outline" size="sm" onClick={handleClearFilters}>
+              Limpar filtros
             </Button>
           }
         />
@@ -247,22 +195,18 @@ export function CatalogPage({
         <>
           {/* Barra de Filtros e Busca Rápida no Catálogo */}
           <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { id: 'all', label: 'Todos' },
-                { id: 'published', label: 'Publicados' },
-                { id: 'in_review', label: 'Em Revisão' },
-                { id: 'draft', label: 'Rascunhos' },
-              ].map((st) => (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por status editorial">
+              {CATALOG_STATUS_FILTERS.map((st) => (
                 <button
                   key={st.id}
                   type="button"
+                  aria-pressed={statusFilter === st.id}
                   onClick={() => setStatusFilter(st.id)}
                   className={cn(
                     'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                     statusFilter === st.id
                       ? 'bg-brand text-white shadow-xs'
-                      : 'bg-white border border-border-default text-ink-secondary hover:bg-surface-secondary hover:text-ink'
+                      : 'border border-border-default bg-white text-ink-secondary hover:bg-surface-secondary hover:text-ink'
                   )}
                 >
                   {st.label}
@@ -277,15 +221,29 @@ export function CatalogPage({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filtrar nesta lista..."
-                className="h-8 pl-8 text-xs"
+                aria-label="Filtrar documentos nesta lista"
+                className="h-8 pr-7 pl-8 text-xs"
               />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  aria-label="Limpar busca do catálogo"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setDebouncedSearch('');
+                  }}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:text-ink"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              ) : null}
             </div>
           </div>
 
           {/* Conteúdo Principal do Acervo */}
-          {isDocsLoading && (!effectiveDocs || effectiveDocs.length === 0) ? (
+          {isDocsLoading ? (
             <LoadingState title="Carregando manuais e procedimentos oficiais..." />
-          ) : isDocsError && (!effectiveDocs || effectiveDocs.length === 0) ? (
+          ) : isDocsError ? (
             <ErrorState
               title="Falha ao carregar o acervo"
               message="Não foi possível sincronizar os documentos com o servidor FastAPI. Verifique sua conexão e tente novamente."
@@ -294,7 +252,18 @@ export function CatalogPage({
           ) : effectiveDocs.length === 0 ? (
             <EmptyState
               title="Nenhum procedimento encontrado"
-              description="Tente ajustar os filtros ou o termo pesquisado para encontrar o manual desejado."
+              description={
+                hasActiveFilters
+                  ? 'Nenhum procedimento corresponde aos filtros aplicados.'
+                  : 'Não existem procedimentos disponíveis para o seu perfil neste escopo.'
+              }
+              action={
+                hasActiveFilters ? (
+                  <Button variant="outline" size="sm" onClick={handleClearFilters}>
+                    Limpar filtros
+                  </Button>
+                ) : undefined
+              }
             />
           ) : catalogLayout === 'linear' ? (
             /* Visão Linear (Tabela Compacta com Metadados) */
@@ -305,7 +274,7 @@ export function CatalogPage({
               <div className="grid grid-cols-12 border-b border-border-default bg-surface-secondary px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
                 <div className="col-span-6 sm:col-span-6">Procedimento / Manual</div>
                 <div className="hidden sm:col-span-3 sm:block">Departamento / Categoria</div>
-                <div className="hidden sm:col-span-1 sm:block text-center">Versão</div>
+                <div className="hidden text-center sm:col-span-1 sm:block">Versão</div>
                 <div className="col-span-6 text-right sm:col-span-2">Status</div>
               </div>
               <ul className="divide-y divide-border-subtle">
@@ -314,6 +283,7 @@ export function CatalogPage({
                   const ver = doc.published_version_number
                     ? `v${doc.published_version_number}`
                     : `v${doc.latest_version_number}`;
+                  const statusMeta = getDocumentStatusMeta(doc.status);
                   return (
                     <li key={doc.id}>
                       <Link
@@ -341,13 +311,7 @@ export function CatalogPage({
                           </span>
                         </div>
                         <div className="col-span-6 flex justify-end sm:col-span-2">
-                          <Badge variant={doc.status}>
-                            {doc.status === 'published'
-                              ? 'Publicado'
-                              : doc.status === 'in_review'
-                                ? 'Em Revisão'
-                                : 'Rascunho'}
-                          </Badge>
+                          <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
                         </div>
                       </Link>
                     </li>
@@ -366,6 +330,7 @@ export function CatalogPage({
                 const ver = doc.published_version_number
                   ? `v${doc.published_version_number}`
                   : `v${doc.latest_version_number}`;
+                const statusMeta = getDocumentStatusMeta(doc.status);
                 return (
                   <Link
                     key={doc.id}
@@ -378,15 +343,9 @@ export function CatalogPage({
                           <FolderKanban className="h-3.5 w-3.5 text-ink-muted" />
                           <span>{doc.category_name || doc.department_name}</span>
                         </span>
-                        <Badge variant={doc.status}>
-                          {doc.status === 'published'
-                            ? 'Publicado'
-                            : doc.status === 'in_review'
-                              ? 'Em Revisão'
-                              : 'Rascunho'}
-                        </Badge>
+                        <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
                       </div>
-                      <h2 className="mt-2.5 text-base font-bold text-ink group-hover:text-brand transition-colors">
+                      <h2 className="mt-2.5 text-base font-bold text-ink transition-colors group-hover:text-brand">
                         {doc.title}
                       </h2>
                       {doc.description ? (

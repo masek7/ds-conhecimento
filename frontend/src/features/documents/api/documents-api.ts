@@ -102,19 +102,23 @@ export interface TransitionPayload {
   change_summary?: string;
 }
 
-export async function fetchDocumentsApi(params?: {
-  dept?: string;
-  cat?: string;
-  status?: string;
-  search?: string;
-}): Promise<CatalogDocument[]> {
+export async function fetchDocumentsApi(
+  params?: {
+    dept?: string;
+    cat?: string;
+    status?: string;
+    search?: string;
+  },
+  signal?: AbortSignal
+): Promise<CatalogDocument[]> {
   const searchParams = new URLSearchParams();
   if (params?.dept) searchParams.set('dept', params.dept);
   if (params?.cat) searchParams.set('cat', params.cat);
   if (params?.status && params.status !== 'all') searchParams.set('status', params.status);
   if (params?.search?.trim()) searchParams.set('search', params.search.trim());
 
-  return apiClient.get<CatalogDocument[]>(`/api/documents?${searchParams.toString()}`);
+  const qs = searchParams.toString();
+  return apiClient.get<CatalogDocument[]>(qs ? `/api/documents?${qs}` : '/api/documents', { signal });
 }
 
 export async function fetchDocumentDetailsApi(deptSlug: string, docSlug: string): Promise<DocumentDetails> {
@@ -173,10 +177,18 @@ export function useDocumentsQuery(params?: {
   cat?: string;
   status?: string;
   search?: string;
+  userId?: string | number;
 }) {
   return useQuery({
-    queryKey: ['documents', params?.dept ?? '', params?.cat ?? '', params?.status ?? 'all', params?.search ?? ''],
-    queryFn: () => fetchDocumentsApi(params),
+    queryKey: [
+      'documents',
+      params?.userId ?? 'anonymous',
+      params?.dept ?? '',
+      params?.cat ?? '',
+      params?.status ?? 'all',
+      params?.search ?? '',
+    ],
+    queryFn: ({ signal }) => fetchDocumentsApi(params, signal),
     staleTime: 1000 * 30,
   });
 }

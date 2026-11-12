@@ -1,31 +1,60 @@
 import * as React from 'react';
 import { useNavigate } from 'react-router';
-import { Search, X, FileText, ArrowRight, CornerDownLeft } from 'lucide-react';
+import {
+  Search,
+  X,
+  FileText,
+  ArrowRight,
+  CornerDownLeft,
+  AlertCircle,
+  RefreshCw,
+} from 'lucide-react';
+import { useAuth } from '@/features/auth/context/auth-context';
 import { useShell } from '@/features/shell/context/shell-context';
 import { useDepartmentsQuery } from '@/features/departments/api/departments-api';
-import { searchGlobalApi, type SearchResultItem } from '@/features/search/api/search-api';
+import {
+  hasActiveSearchCriteria,
+  useGlobalSearchQuery,
+  type SearchResultItem,
+} from '@/features/search/api/search-api';
+import { SafeSnippet } from '@/features/search/utils/safe-snippet';
+import { getDocumentStatusMeta } from '@/features/documents/utils/document-status';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+
+const SPOTLIGHT_STATUS_OPTIONS = [
+  { id: 'all', label: 'Todos os status' },
+  { id: 'published', label: 'Publicado' },
+  { id: 'in_review', label: 'Em revisão' },
+  { id: 'draft', label: 'Rascunho' },
+  { id: 'archived', label: 'Arquivado' },
+] as const;
+
+const LISTBOX_ID = 'spotlight-results-listbox';
 
 export function SpotlightDialog() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { isSpotlightOpen, closeSpotlight } = useShell();
   const { data: departments } = useDepartmentsQuery();
 
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [selectedDept, setSelectedDept] = React.useState<string>('');
-  const [results, setResults] = React.useState<SearchResultItem[]>([]);
+  const [selectedStatus, setSelectedStatus] = React.useState<string>('all');
   const [selectedIndex, setSelectedIndex] = React.useState(0);
-  const [isLoading, setIsLoading] = React.useState(false);
 
   const inputRef = React.useRef<HTMLInputElement | null>(null);
-  const listRef = React.useRef<HTMLDivElement | null>(null);
+  const optionRefs = React.useRef<Array<HTMLDivElement | null>>([]);
 
-  // Foco no input ao abrir
+  // Reset e foco no input ao abrir
   React.useEffect(() => {
     if (isSpotlightOpen) {
       setQuery('');
-      setResults([]);
+      setDebouncedQuery('');
+      setSelectedDept('');
+      setSelectedStatus('all');
       setSelectedIndex(0);
       const timer = setTimeout(() => {
         inputRef.current?.focus();
@@ -34,36 +63,60 @@ export function SpotlightDialog() {
     }
   }, [isSpotlightOpen]);
 
-  // Busca com debounce
+  // Debounce de 250ms para evitar requisições excessivas a cada tecla
   React.useEffect(() => {
     if (!isSpotlightOpen) return;
-    if (!query.trim() && !selectedDept) {
-      setResults([]);
-      setSelectedIndex(0);
-      return;
-    }
-
-    setIsLoading(true);
     const handler = setTimeout(() => {
-      searchGlobalApi(query, selectedDept)
-        .then((items) => {
-          setResults(items);
-          setSelectedIndex(0);
-        })
-        .catch(() => {
-          setResults([]);
-        })
-        .finally(() => {
-          setIsLoading(false);
-        });
-    }, 200);
-
+      setDebouncedQuery(query.trim());
+    }, 250);
     return () => clearTimeout(handler);
-  }, [query, selectedDept, isSpotlightOpen]);
+  }, [query, isSpotlightOpen]);
 
-  // Teclado: Escape, ArrowUp, ArrowDown, Enter
+  const hasCriteria = hasActiveSearchCriteria({
+    q: debouncedQuery,
+    dept: selectedDept,
+    status: selectedStatus,
+  });
+
+  const {
+    data: searchData,
+    isLoading,
+    isError,
+    refetch,
+  } = useGlobalSearchQuery({
+    q: debouncedQuery,
+    dept: selectedDept || undefined,
+    status: selectedStatus !== 'all' ? selectedStatus : undefined,
+    enabled: isSpotlightOpen && hasCriteria,
+    userId: user?.id,
+  });
+
+  const results = React.useMemo(
+    () => (hasCriteria && Array.isArray(searchData?.results) ? searchData.results : []),
+    [hasCriteria, searchData]
+  );
+  const totalResults = hasCriteria ? (searchData?.total ?? results.length) : 0;
+
+  // Garante que selectedIndex permaneça dentro dos limites quando resultados mudarem
+  React.useEffect(() => {
+    setSelectedIndex(0);
+  }, [results]);
+
+  // Scroll automático para manter o item selecionado visível
+  React.useEffect(() => {
+    if (results.length === 0) return;
+    optionRefs.current[selectedIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedIndex, results.length]);
+
+  const handleSelectItem = (item: SearchResultItem) => {
+    closeSpotlight();
+    navigate(`/documents/${item.department_slug}/${item.slug}`);
+  };
+
+  // Teclado: Escape, ArrowUp, ArrowDown, Home, End, Enter
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') {
+      event.preventDefault();
       closeSpotlight();
       return;
     }
@@ -76,22 +129,25 @@ export function SpotlightDialog() {
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setSelectedIndex((prev) => (prev - 1 + results.length) % results.length);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setSelectedIndex(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setSelectedIndex(results.length - 1);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const selected = results[selectedIndex];
       if (selected) {
-        closeSpotlight();
-        navigate(`/documents/${selected.department_slug}/${selected.slug}`);
+        handleSelectItem(selected);
       }
     }
   };
 
-  const handleSelectItem = (item: SearchResultItem) => {
-    closeSpotlight();
-    navigate(`/documents/${item.department_slug}/${item.slug}`);
-  };
-
   if (!isSpotlightOpen) return null;
+
+  const activeOptionId =
+    results.length > 0 ? `spotlight-option-${selectedIndex}` : undefined;
 
   return (
     <div
@@ -113,6 +169,12 @@ export function SpotlightDialog() {
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={results.length > 0}
+            aria-controls={LISTBOX_ID}
+            aria-activedescendant={activeOptionId}
+            aria-label="Buscar manuais, procedimentos e POPs"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar manuais, procedimentos, POPs ou palavras-chave... (Ctrl+K)"
@@ -122,7 +184,11 @@ export function SpotlightDialog() {
             <button
               type="button"
               aria-label="Limpar termo de busca"
-              onClick={() => setQuery('')}
+              onClick={() => {
+                setQuery('');
+                setDebouncedQuery('');
+                inputRef.current?.focus();
+              }}
               className="rounded-md p-1 text-ink-muted hover:bg-surface-secondary hover:text-ink"
             >
               <X className="h-4 w-4" />
@@ -130,53 +196,112 @@ export function SpotlightDialog() {
           ) : null}
         </div>
 
-        {/* Filtros por Departamento */}
-        {departments && departments.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-border-subtle bg-surface-secondary/40 px-4 py-2">
-            <span className="text-[11px] font-semibold text-ink-muted">Filtrar:</span>
-            <button
-              type="button"
-              onClick={() => setSelectedDept('')}
-              className={cn(
-                'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
-                selectedDept === ''
-                  ? 'bg-brand text-white'
-                  : 'bg-white text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
-              )}
-            >
-              Todos os Departamentos
-            </button>
-            {departments.map((dept) => (
+        {/* Filtros por Departamento e Status */}
+        <div className="space-y-1.5 border-b border-border-subtle bg-surface-secondary/40 px-4 py-2">
+          {departments && departments.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por departamento">
+              <span className="text-[11px] font-semibold text-ink-muted">Departamento:</span>
               <button
-                key={dept.slug}
                 type="button"
-                onClick={() => setSelectedDept(dept.slug)}
+                aria-pressed={selectedDept === ''}
+                onClick={() => setSelectedDept('')}
                 className={cn(
                   'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
-                  selectedDept === dept.slug
+                  selectedDept === ''
                     ? 'bg-brand text-white'
                     : 'bg-white text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
                 )}
               >
-                {dept.name}
+                Todos os Departamentos
+              </button>
+              {departments.map((dept) => (
+                <button
+                  key={dept.slug}
+                  type="button"
+                  aria-pressed={selectedDept === dept.slug}
+                  onClick={() => setSelectedDept(dept.slug)}
+                  className={cn(
+                    'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
+                    selectedDept === dept.slug
+                      ? 'bg-brand text-white'
+                      : 'bg-white text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
+                  )}
+                >
+                  {dept.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por status">
+            <span className="text-[11px] font-semibold text-ink-muted">Status:</span>
+            {SPOTLIGHT_STATUS_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={selectedStatus === opt.id}
+                onClick={() => setSelectedStatus(opt.id)}
+                className={cn(
+                  'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
+                  selectedStatus === opt.id
+                    ? 'bg-brand text-white'
+                    : 'bg-white text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
+                )}
+              >
+                {opt.label}
               </button>
             ))}
           </div>
-        ) : null}
+        </div>
 
         {/* Lista de Resultados */}
-        <div ref={listRef} className="max-h-96 overflow-y-auto p-2">
-          {isLoading ? (
-            <div className="flex items-center justify-center py-10 text-xs text-ink-secondary">
+        <div className="max-h-96 overflow-y-auto p-2">
+          {hasCriteria && isLoading ? (
+            <div
+              data-testid="spotlight-loading"
+              className="flex items-center justify-center py-10 text-xs text-ink-secondary"
+            >
               Buscando documentos na base oficial...
             </div>
+          ) : hasCriteria && isError ? (
+            <div
+              data-testid="spotlight-error"
+              className="flex flex-col items-center justify-center gap-2.5 py-10 text-center"
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium text-red-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>Não foi possível consultar a busca global.</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refetch()}
+                className="h-7 gap-1.5 text-xs"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Tentar novamente</span>
+              </Button>
+            </div>
           ) : results.length > 0 ? (
-            <div className="space-y-1">
+            <div
+              id={LISTBOX_ID}
+              role="listbox"
+              aria-label="Resultados da busca"
+              className="space-y-1"
+            >
               {results.map((item, idx) => {
                 const isSelected = idx === selectedIndex;
+                const statusMeta = getDocumentStatusMeta(item.status);
                 return (
                   <div
                     key={item.id}
+                    id={`spotlight-option-${idx}`}
+                    ref={(el) => {
+                      optionRefs.current[idx] = el;
+                    }}
+                    role="option"
+                    aria-selected={isSelected}
                     onClick={() => handleSelectItem(item)}
                     onMouseEnter={() => setSelectedIndex(idx)}
                     className={cn(
@@ -209,9 +334,9 @@ export function SpotlightDialog() {
                           ) : null}
                         </div>
                         {item.snippet ? (
-                          <p
+                          <SafeSnippet
+                            snippet={item.snippet}
                             className="mt-1 line-clamp-2 text-xs text-ink-secondary"
-                            dangerouslySetInnerHTML={{ __html: item.snippet }}
                           />
                         ) : item.description ? (
                           <p className="mt-1 line-clamp-1 text-xs text-ink-secondary">
@@ -222,21 +347,18 @@ export function SpotlightDialog() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <Badge variant={item.status}>
-                        {item.status === 'published'
-                          ? 'Publicado'
-                          : item.status === 'in_review'
-                            ? 'Em Revisão'
-                            : 'Rascunho'}
-                      </Badge>
+                      <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
                       <ArrowRight className="h-3.5 w-3.5 text-ink-muted" />
                     </div>
                   </div>
                 );
               })}
             </div>
-          ) : query || selectedDept ? (
-            <div className="py-12 text-center text-xs text-ink-secondary">
+          ) : hasCriteria ? (
+            <div
+              data-testid="spotlight-empty"
+              className="py-12 text-center text-xs text-ink-secondary"
+            >
               Nenhum documento encontrado para este filtro.
             </div>
           ) : (
@@ -246,16 +368,28 @@ export function SpotlightDialog() {
               </p>
               <p className="mt-1 text-[11px] text-ink-muted">
                 Use as teclas <kbd className="rounded border px-1">↑</kbd>{' '}
-                <kbd className="rounded border px-1">↓</kbd> para navegar e{' '}
+                <kbd className="rounded border px-1">↓</kbd> para navegar,{' '}
+                <kbd className="rounded border px-1">Home</kbd> /{' '}
+                <kbd className="rounded border px-1">End</kbd> para extremos e{' '}
                 <kbd className="rounded border px-1">Enter</kbd> para abrir.
               </p>
             </div>
           )}
         </div>
 
-        {/* Rodapé de Dicas */}
+        {/* Rodapé de Dicas e Total */}
         <div className="flex items-center justify-between border-t border-border-default bg-surface-secondary/70 px-4 py-2 text-[11px] text-ink-muted">
-          <span>{results.length} resultado(s) disponível(is)</span>
+          <span data-testid="spotlight-total-summary">
+            {!hasCriteria
+              ? 'Digite um termo ou selecione um filtro'
+              : isLoading
+                ? 'Consultando acervo...'
+                : isError
+                  ? 'Falha na consulta'
+                  : totalResults > results.length
+                    ? `${totalResults} resultados encontrados · exibindo ${results.length}`
+                    : `${totalResults} ${totalResults === 1 ? 'resultado encontrado' : 'resultados encontrados'}`}
+          </span>
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <CornerDownLeft className="h-3 w-3" /> Abrir Documento

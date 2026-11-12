@@ -92,6 +92,28 @@ describe('Etapa 2A — Layout Shell (Sidebar Responsiva, TopBar, Breadcrumbs, Ro
           { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
+      if (url.includes('/api/documents')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'pop-erp-001',
+              slug: 'POP-ERP-001',
+              title: 'POP-ERP-001: Fechamento de Estoque',
+              department_name: 'Tecnologia da Informação',
+              department_slug: 'ti',
+              category_name: 'ERP Corporativo',
+              published_version_number: 2,
+              latest_version_number: 2,
+              status: 'published',
+              updated_at: '12/11/2026 10:00',
+              tags: ['erp'],
+              can_edit: true,
+              can_publish: true,
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
       if (url.includes('/api/auth/users')) {
         return new Response(
           JSON.stringify([
@@ -157,10 +179,10 @@ describe('Etapa 2A — Layout Shell (Sidebar Responsiva, TopBar, Breadcrumbs, Ro
     ).toBeInTheDocument();
   });
 
-  it('alterna entre a visualização Slite (padrão) e Linear no catálogo e persiste em localStorage', () => {
+  it('alterna entre a visualização Slite (padrão) e Linear no catálogo e persiste em localStorage', async () => {
     renderShellWithRouter(['/']);
 
-    expect(screen.getByTestId('catalog-layout-slite')).toBeInTheDocument();
+    expect(await screen.findByTestId('catalog-layout-slite')).toBeInTheDocument();
 
     const linearBtn = screen.getByRole('button', { name: 'Linear' });
     fireEvent.click(linearBtn);
@@ -254,7 +276,7 @@ describe('Etapa 2A — Layout Shell (Sidebar Responsiva, TopBar, Breadcrumbs, Ro
     expect(desktopSidebar.className).toContain('lg:w-[260px]');
   });
 
-  it('exibe corretamente os estados institucionais de Carregamento (Loading), Erro (Error com retry) e Rota 404', () => {
+  it('exibe corretamente os estados institucionais de Carregamento (Loading), Erro (Error com retry) e Rota 404', async () => {
     const { unmount } = renderShellWithRouter(['/']);
 
     // Estado de Carregamento
@@ -268,7 +290,7 @@ describe('Etapa 2A — Layout Shell (Sidebar Responsiva, TopBar, Breadcrumbs, Ro
     const alertBox = screen.getByRole('alert');
     expect(alertBox).toHaveTextContent('HTTP 503');
     fireEvent.click(within(alertBox).getByRole('button', { name: /Tentar Novamente/i }));
-    expect(screen.getByTestId('catalog-layout-slite')).toBeInTheDocument();
+    expect(await screen.findByTestId('catalog-layout-slite')).toBeInTheDocument();
 
     unmount();
 
