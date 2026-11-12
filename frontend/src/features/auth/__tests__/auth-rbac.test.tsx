@@ -103,13 +103,13 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
     });
 
     // Preenche credenciais e submete
-    fireEvent.change(screen.getByLabelText(/Usuário ou E-mail Corporativo/i), {
+    fireEvent.change(screen.getByLabelText(/Usuário ou e-mail corporativo/i), {
       target: { value: 'admin' },
     });
     fireEvent.change(screen.getByLabelText(/^Senha$/i), {
       target: { value: 'Demo1234!' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Entrar no DS Conhecimento/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Entrar$/i }));
 
     // Deve redirecionar de volta para /departments/ti com o usuário real Carlos Silva na Sidebar
     await waitFor(() => {
@@ -151,13 +151,13 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
       ).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText(/Usuário ou E-mail Corporativo/i), {
+    fireEvent.change(screen.getByLabelText(/Usuário ou e-mail corporativo/i), {
       target: { value: 'usuario.invalido' },
     });
     fireEvent.change(screen.getByLabelText(/^Senha$/i), {
       target: { value: 'senhaerrada' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Entrar no DS Conhecimento/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Entrar$/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(

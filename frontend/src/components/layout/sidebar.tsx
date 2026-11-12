@@ -741,9 +741,6 @@ export function Sidebar() {
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs font-bold text-ink">DS Conhecimento</div>
-            <div className="text-[11px] text-ink-secondary">
-              Di-Santinni S/A • Governança &amp; SOPs
-            </div>
           </div>
           <div
             title={

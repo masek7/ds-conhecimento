@@ -107,13 +107,8 @@ export function LoginPage() {
           <div className="flex flex-col items-center text-center">
             <div className="flex items-center gap-3">
               <BrandSymbol size={38} />
-              <div className="flex flex-col text-left">
-                <div className="font-display text-lg font-medium leading-tight text-ink">
-                  <span className="font-extrabold">DS</span> Conhecimento
-                </div>
-                <div className="font-display text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-secondary">
-                  DI-SANTINNI • GOVERNANÇA &amp; SOPS
-                </div>
+              <div className="font-display text-lg font-medium leading-tight text-ink">
+                <span className="font-extrabold">DS</span> Conhecimento
               </div>
             </div>
 
@@ -144,7 +139,7 @@ export function LoginPage() {
                 htmlFor="login-username"
                 className="mb-1.5 block text-xs font-semibold text-ink"
               >
-                Usuário ou E-mail Corporativo
+                Usuário ou e-mail corporativo
               </label>
               <div className="relative">
                 <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-muted" />
@@ -210,7 +205,7 @@ export function LoginPage() {
                   <span>Autenticando sessão...</span>
                 </>
               ) : (
-                <span>Entrar no DS Conhecimento</span>
+                <span>Entrar</span>
               )}
             </Button>
           </form>
