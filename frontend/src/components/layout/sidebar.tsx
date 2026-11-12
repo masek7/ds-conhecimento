@@ -260,7 +260,7 @@ export function Sidebar() {
   const sidebarContent = (
     <div className="flex h-full w-[260px] flex-col bg-surface-secondary text-ink select-none">
       {/* 1. Cabeçalho Institucional da Marca DS Conhecimento */}
-      <div className="flex items-center justify-between border-b border-border-default bg-white px-4 py-3.5">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border-default bg-white px-4">
         <Link
           to="/"
           title="Ir para o Acervo Corporativo"
