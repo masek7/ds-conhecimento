@@ -50,4 +50,24 @@
     color: var(--text-muted);
     opacity: 0.75;
   }
+
+  /* Barra de rolagem discreta e elegante para a barra lateral */
+  .ds-scrollbar::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  .ds-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .ds-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(15, 23, 42, 0.15);
+    border-radius: 9999px;
+  }
+  .ds-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(15, 23, 42, 0.3);
+  }
+  .ds-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
+  }
 }

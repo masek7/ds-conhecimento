@@ -223,7 +223,7 @@ describe('Funcionalidade dos Botões e Interações da Interface', () => {
   it('abre o modal "Novo Procedimento" ao clicar no botão da Sidebar', async () => {
     renderAppWithRoutes(['/']);
 
-    const newDocBtn = screen.getByRole('link', { name: /Novo Procedimento/i });
+    const newDocBtn = screen.getByRole('button', { name: /Novo Procedimento/i });
     fireEvent.click(newDocBtn);
 
     const dialog = await screen.findByRole('dialog', { name: 'Criar Novo Procedimento' });

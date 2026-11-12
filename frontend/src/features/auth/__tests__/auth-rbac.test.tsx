@@ -190,7 +190,7 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
     });
 
     // Leitor NÃO deve visualizar botões de criação/importação nem link de Governança
-    expect(screen.queryByRole('link', { name: /Novo Procedimento/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Novo Procedimento/i })).toBeNull();
     expect(screen.queryByRole('link', { name: /Novo Manual/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Importar DOCX/i })).toBeNull();
     expect(screen.queryByRole('link', { name: /Governança & Auditoria/i })).toBeNull();
@@ -270,7 +270,7 @@ describe('Etapa 2B — Autenticação e RBAC (Login, Logout, Restauração de Se
     });
 
     // Admin vê controles de autoria e Governança
-    expect(screen.getByRole('link', { name: /Novo Procedimento/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Novo Procedimento/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Governança & Auditoria/i })).toBeInTheDocument();
 
     // Abre o menu de sessão na Sidebar

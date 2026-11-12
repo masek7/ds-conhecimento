@@ -123,6 +123,7 @@ export function Sidebar() {
   // Estados de expansão dos nós da árvore (departamentos e categorias)
   const [expandedDepts, setExpandedDepts] = React.useState<Set<string>>(new Set());
   const [expandedCats, setExpandedCats] = React.useState<Set<string>>(new Set());
+  const userHasManuallyInteractedRef = React.useRef(false);
 
   // Consulta real da árvore de navegação filtrada por RBAC
   const { data: navTree } = useNavigationTreeQuery();
@@ -134,9 +135,9 @@ export function Sidebar() {
     return FALLBACK_DEPARTMENTS;
   }, [navTree]);
 
-  // Expande nós automaticamente na primeira carga
+  // Expande nós automaticamente na carga inicial dos dados, sem re-abrir se o usuário tiver recolhido manualmente
   React.useEffect(() => {
-    if (effectiveTree.length > 0 && expandedDepts.size === 0) {
+    if (!userHasManuallyInteractedRef.current && effectiveTree.length > 0) {
       const depts = new Set<string>();
       const cats = new Set<string>();
       effectiveTree.forEach((d) => {
@@ -152,7 +153,68 @@ export function Sidebar() {
       setExpandedDepts(depts);
       setExpandedCats(cats);
     }
-  }, [effectiveTree, expandedDepts.size]);
+  }, [effectiveTree]);
+
+  // Auto-expande o ramo ativo (departamento e categoria) baseado na rota atual do usuário
+  React.useEffect(() => {
+    const path = location.pathname;
+    const docMatch = path.match(/^\/documents\/([^/]+)\/([^/]+)/);
+    if (docMatch) {
+      const deptSlug = docMatch[1];
+      const docSlug = docMatch[2];
+      setExpandedDepts((prev) => {
+        if (prev.has(deptSlug)) return prev;
+        const next = new Set(prev);
+        next.add(deptSlug);
+        return next;
+      });
+      const dept = effectiveTree.find((d) => d.slug === deptSlug);
+      if (dept?.categories) {
+        for (const cat of dept.categories) {
+          if (cat.documents?.some((doc) => doc.slug.toLowerCase() === docSlug.toLowerCase())) {
+            const catKey = `${deptSlug}:${cat.slug}`;
+            setExpandedCats((prev) => {
+              if (prev.has(catKey)) return prev;
+              const next = new Set(prev);
+              next.add(catKey);
+              return next;
+            });
+            break;
+          }
+        }
+      }
+    } else {
+      const catMatch = path.match(/^\/departments\/([^/]+)\/categories\/([^/]+)/);
+      if (catMatch) {
+        const deptSlug = catMatch[1];
+        const catSlug = catMatch[2];
+        setExpandedDepts((prev) => {
+          if (prev.has(deptSlug)) return prev;
+          const next = new Set(prev);
+          next.add(deptSlug);
+          return next;
+        });
+        const catKey = `${deptSlug}:${catSlug}`;
+        setExpandedCats((prev) => {
+          if (prev.has(catKey)) return prev;
+          const next = new Set(prev);
+          next.add(catKey);
+          return next;
+        });
+      } else {
+        const deptMatch = path.match(/^\/departments\/([^/]+)/);
+        if (deptMatch) {
+          const deptSlug = deptMatch[1];
+          setExpandedDepts((prev) => {
+            if (prev.has(deptSlug)) return prev;
+            const next = new Set(prev);
+            next.add(deptSlug);
+            return next;
+          });
+        }
+      }
+    }
+  }, [location.pathname, effectiveTree]);
 
   // Contagem total de documentos disponíveis
   const totalDocumentsCount = React.useMemo(() => {
@@ -161,6 +223,7 @@ export function Sidebar() {
 
   const toggleDept = (slug: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    userHasManuallyInteractedRef.current = true;
     setExpandedDepts((prev) => {
       const next = new Set(prev);
       if (next.has(slug)) next.delete(slug);
@@ -171,6 +234,7 @@ export function Sidebar() {
 
   const toggleCat = (key: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    userHasManuallyInteractedRef.current = true;
     setExpandedCats((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -429,22 +493,19 @@ export function Sidebar() {
         </div>
 
         {canCreateDocument ? (
-          <Link
-            to="/documents/new"
-            onClick={(e) => {
-              e.preventDefault();
-              openNewDoc();
-            }}
-            className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-border-strong bg-white text-xs font-semibold text-ink transition-colors hover:bg-surface-tertiary"
+          <button
+            type="button"
+            onClick={openNewDoc}
+            className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-border-strong bg-white text-xs font-semibold text-ink transition-colors hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Novo Procedimento</span>
-          </Link>
+          </button>
         ) : null}
       </div>
 
       {/* 4. Navegação Principal & Árvore Hierárquica em Cascata */}
-      <div className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-2">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-2 ds-scrollbar">
         {/* Seção Geral */}
         <div className="mb-3">
           <div className="px-2 py-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink-muted">
@@ -499,7 +560,10 @@ export function Sidebar() {
           <ul className="space-y-0.5" aria-label="Departamentos Corporativos">
             {effectiveTree.map((dept) => {
               const deptPath = `/departments/${dept.slug}`;
-              const isDeptActive = location.pathname === deptPath;
+              const isDeptActive =
+                location.pathname === deptPath ||
+                location.pathname.startsWith(`/departments/${dept.slug}/`) ||
+                location.pathname.startsWith(`/documents/${dept.slug}/`);
               const isExpanded = expandedDepts.has(dept.slug);
 
               return (
@@ -514,6 +578,12 @@ export function Sidebar() {
                   >
                     <Link
                       to={deptPath}
+                      title={dept.name}
+                      onClick={() => {
+                        if (!isExpanded && dept.categories && dept.categories.length > 0) {
+                          setExpandedDepts((prev) => new Set(prev).add(dept.slug));
+                        }
+                      }}
                       className="flex min-w-0 flex-1 items-center gap-2 truncate"
                     >
                       <Building2 className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
@@ -521,14 +591,19 @@ export function Sidebar() {
                     </Link>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                      <span
+                        title={`${dept.document_count} ${dept.document_count === 1 ? 'procedimento' : 'procedimentos'}`}
+                        className="rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted"
+                      >
                         {dept.document_count}
                       </span>
                       {dept.categories && dept.categories.length > 0 ? (
                         <button
                           type="button"
                           onClick={(e) => toggleDept(dept.slug, e)}
-                          className="rounded p-0.5 text-ink-muted hover:bg-surface-tertiary hover:text-ink"
+                          aria-label={isExpanded ? `Recolher ${dept.name}` : `Expandir ${dept.name}`}
+                          title={isExpanded ? 'Recolher departamento' : 'Expandir departamento'}
+                          className="flex h-6 w-6 items-center justify-center rounded p-1 text-ink-muted transition-colors hover:bg-slate-200/60 hover:text-ink focus-visible:outline-none"
                         >
                           <ChevronDown
                             className={cn(
@@ -547,7 +622,15 @@ export function Sidebar() {
                       {dept.categories.map((cat) => {
                         const catKey = `${dept.slug}:${cat.slug}`;
                         const catPath = `/departments/${dept.slug}/categories/${cat.slug}`;
-                        const isCatActive = location.pathname === catPath;
+                        const isCatActive =
+                          location.pathname === catPath ||
+                          Boolean(
+                            cat.documents?.some(
+                              (doc) =>
+                                location.pathname === `/documents/${dept.slug}/${doc.slug}` ||
+                                location.pathname.startsWith(`/documents/${dept.slug}/${doc.slug}/`)
+                            )
+                          );
                         const isCatExpanded = expandedCats.has(catKey);
 
                         return (
@@ -562,21 +645,32 @@ export function Sidebar() {
                             >
                               <Link
                                 to={catPath}
+                                title={cat.name}
+                                onClick={() => {
+                                  if (!isCatExpanded && cat.documents && cat.documents.length > 0) {
+                                    setExpandedCats((prev) => new Set(prev).add(catKey));
+                                  }
+                                }}
                                 className="flex min-w-0 flex-1 items-center gap-1.5 truncate"
                               >
                                 <FolderKanban className="h-3 w-3 shrink-0 text-ink-muted" />
                                 <span className="truncate">{cat.name}</span>
                               </Link>
 
-                              <div className="flex shrink-0 items-center gap-1">
-                                <span className="text-[10px] text-ink-muted">
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span
+                                  title={`${cat.document_count} ${cat.document_count === 1 ? 'procedimento' : 'procedimentos'}`}
+                                  className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted"
+                                >
                                   {cat.document_count}
                                 </span>
                                 {cat.documents && cat.documents.length > 0 ? (
                                   <button
                                     type="button"
                                     onClick={(e) => toggleCat(catKey, e)}
-                                    className="rounded p-0.5 text-ink-muted hover:bg-surface-tertiary hover:text-ink"
+                                    aria-label={isCatExpanded ? `Recolher categoria ${cat.name}` : `Expandir categoria ${cat.name}`}
+                                    title={isCatExpanded ? 'Recolher categoria' : 'Expandir categoria'}
+                                    className="flex h-5 w-5 items-center justify-center rounded p-0.5 text-ink-muted transition-colors hover:bg-slate-200/60 hover:text-ink focus-visible:outline-none"
                                   >
                                     <ChevronDown
                                       className={cn(
