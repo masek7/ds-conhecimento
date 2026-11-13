@@ -15,15 +15,15 @@ import { PublishVersionDialog } from '@/features/documents/components/publish-ve
  */
 export function AppShell() {
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface text-ink">
+    <div className="flex h-full w-full overflow-hidden bg-surface text-ink">
       <Sidebar />
 
-      <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden bg-surface">
+      <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-surface">
         <TopBar />
 
         <main
           id="main-content-scroll"
-          className="flex-1 overflow-x-hidden overflow-y-auto bg-surface"
+          className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-surface"
         >
           <Outlet />
         </main>

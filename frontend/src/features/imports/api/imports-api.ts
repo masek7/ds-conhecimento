@@ -39,6 +39,25 @@ export interface DocxConfirmResponse {
   department_slug: string;
 }
 
+export interface DocxBatchItemResult {
+  filename: string;
+  status: 'imported' | 'error';
+  document_id?: string;
+  title?: string;
+  slug?: string;
+  department_slug?: string;
+  warnings?: string[];
+  error?: string;
+}
+
+export interface DocxBatchResponse {
+  message: string;
+  department_slug: string;
+  imported_count: number;
+  failed_count: number;
+  items: DocxBatchItemResult[];
+}
+
 export async function uploadDocxApi(file: File): Promise<DocxUploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -50,4 +69,21 @@ export async function confirmDocxApi(
   payload: DocxConfirmPayload
 ): Promise<DocxConfirmResponse> {
   return apiClient.post<DocxConfirmResponse>('/api/imports/docx-confirm', payload);
+}
+
+export async function uploadDocxBatchApi(params: {
+  files: File[];
+  departmentId: string;
+  categoryId?: string | null;
+}): Promise<DocxBatchResponse> {
+  const formData = new FormData();
+  formData.append('department_id', params.departmentId);
+  if (params.categoryId) {
+    formData.append('category_id', params.categoryId);
+  }
+  for (const file of params.files) {
+    formData.append('files', file);
+  }
+
+  return apiClient.post<DocxBatchResponse>('/api/imports/docx-batch', formData);
 }

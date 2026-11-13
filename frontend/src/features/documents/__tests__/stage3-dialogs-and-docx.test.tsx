@@ -386,4 +386,95 @@ describe('Etapa 3 — Modais (Novo Procedimento, Importação DOCX e Publicaçã
     expect(await screen.findByTestId('reader-route')).toBeInTheDocument();
     expect(transitionBody).toEqual({ target_status: 'published' });
   });
+
+  it('ImportDocxDialog executa importação em lote (.zip/.docx) e exibe links para revisar rascunhos', async () => {
+    let batchCalled = false;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/auth/current-user')) {
+          return Promise.resolve(
+            new Response(JSON.stringify(ADMIN_USER), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+        if (url.includes('/api/departments')) {
+          return Promise.resolve(
+            new Response(JSON.stringify(DEPARTMENTS), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+        if (url.includes('/api/categories')) {
+          return Promise.resolve(
+            new Response(JSON.stringify(CATEGORIES), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
+        }
+        if (url.includes('/api/imports/docx-batch') && init?.method === 'POST') {
+          batchCalled = true;
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                message: 'Lote processado: 1 importado(s), 1 falha(s).',
+                department_slug: 'ti',
+                imported_count: 1,
+                failed_count: 1,
+                items: [
+                  {
+                    filename: 'Manual-1.docx',
+                    status: 'imported',
+                    document_id: 'doc-b1',
+                    title: 'Manual 1',
+                    slug: 'manual-1',
+                    department_slug: 'ti',
+                    warnings: [],
+                  },
+                  {
+                    filename: 'Corrompido.docx',
+                    status: 'error',
+                    error: 'Arquivo DOCX inválido ou corrompido.',
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } }
+            )
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      })
+    );
+
+    renderDialogs();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Importar DOCX' }));
+
+    await screen.findByRole('dialog', { name: 'Importar Procedimento via DOCX' });
+    fireEvent.click(screen.getByRole('button', { name: /Em Lote/i }));
+
+    const fileInput = document.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+    expect(fileInput).toBeTruthy();
+
+    const zipFile = new File(['zip-bytes'], 'dropbox-ti.zip', { type: 'application/zip' });
+    fireEvent.change(fileInput, { target: { files: [zipFile] } });
+
+    expect(await screen.findByText('dropbox-ti.zip')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Importar Lote como Rascunhos/i }));
+
+    expect(
+      await screen.findByText('Lote processado: 1 importado(s), 1 falha(s).')
+    ).toBeInTheDocument();
+    expect(batchCalled).toBe(true);
+    expect(screen.getByText('Manual 1')).toBeInTheDocument();
+    expect(screen.getByText(/Corrompido\.docx: Arquivo DOCX inválido/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Revisar/i }));
+    expect(await screen.findByTestId('editor-route')).toBeInTheDocument();
+  });
 });

@@ -105,7 +105,7 @@ export function GovernancePage() {
   }, [users, userSearch]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8 xl:px-10">
       {/* Cabeçalho da Governança */}
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border-default pb-5 sm:flex-row sm:items-center">
         <div>
@@ -152,8 +152,8 @@ export function GovernancePage() {
 
       {activeTab === 'users' ? (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="relative w-full max-w-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full sm:max-w-xs">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
               <Input
                 type="text"
@@ -196,7 +196,8 @@ export function GovernancePage() {
             />
           ) : (
             <div className="overflow-hidden rounded-2xl border border-border-default bg-surface shadow-xs">
-              <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="border-b border-border-default bg-surface-secondary text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
                   <tr>
                     <th className="px-4 py-3">Colaborador</th>
@@ -282,13 +283,14 @@ export function GovernancePage() {
                     ))
                   )}
                 </tbody>
-              </table>
+                </table>
+              </div>
             </div>
           )}
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-ink-muted">Ação:</span>
               <Select
@@ -340,7 +342,8 @@ export function GovernancePage() {
             />
           ) : (
             <div className="overflow-hidden rounded-2xl border border-border-default bg-surface shadow-xs">
-              <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="border-b border-border-default bg-surface-secondary text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
                   <tr>
                     <th className="px-4 py-3">Data e Hora</th>
@@ -381,7 +384,8 @@ export function GovernancePage() {
                     ))
                   )}
                 </tbody>
-              </table>
+                </table>
+              </div>
             </div>
           )}
         </div>

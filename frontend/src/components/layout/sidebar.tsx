@@ -416,7 +416,7 @@ export function Sidebar() {
       <aside
         aria-label="Navegação lateral corporativa"
         className={cn(
-          'hidden h-screen shrink-0 border-r border-border-default bg-surface-secondary transition-all duration-150 lg:block',
+          'hidden h-full shrink-0 border-r border-border-default bg-surface-secondary transition-all duration-150 lg:block',
           isSidebarCollapsed ? 'lg:w-0 lg:overflow-hidden lg:border-r-0' : 'lg:w-[260px]'
         )}
       >

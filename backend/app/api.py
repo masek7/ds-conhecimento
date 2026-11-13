@@ -4,7 +4,7 @@ import os
 import shutil
 import zipfile
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -994,6 +994,131 @@ def resolve_comment(
     return {"message": "Status do comentário atualizado", "is_resolved": comment.is_resolved}
 
 # 4. Pipeline Real de Importação de DOCX (Preservação do Original + Conversão para Markdown)
+MAX_BATCH_DOCX_FILES = 50
+MAX_BATCH_TOTAL_BYTES = 150 * 1024 * 1024  # 150 MB por lote
+
+
+def _validate_docx_bytes(contents: bytes) -> None:
+    """Valida tamanho máximo e integridade estrutural OpenXML (.docx)."""
+    if not contents or len(contents) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="O arquivo DOCX enviado está vazio.",
+        )
+
+    max_bytes = settings.MAX_DOC_SIZE_MB * 1024 * 1024  # 50MB conforme ADR-005
+    if len(contents) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"O arquivo excede o limite máximo permitido de {settings.MAX_DOC_SIZE_MB}MB.",
+        )
+
+    if not zipfile.is_zipfile(io.BytesIO(contents)):
+        raise HTTPException(
+            status_code=400,
+            detail="Arquivo DOCX inválido ou corrompido (estrutura OpenXML ausente).",
+        )
+
+    with zipfile.ZipFile(io.BytesIO(contents)) as zf:
+        if "word/document.xml" not in zf.namelist():
+            raise HTTPException(
+                status_code=400,
+                detail="Arquivo DOCX inválido: documento principal (word/document.xml) não encontrado.",
+            )
+
+
+def _resolve_unique_slug(db: Session, department_id: str, base_slug: str) -> str:
+    """Garante slug único no departamento acrescentando sufixo incremental se necessário."""
+    clean_base = (base_slug or "procedimento-importado").strip("-")[:80] or "procedimento-importado"
+    candidate = clean_base
+    suffix = 2
+    while db.query(Document).filter_by(department_id=department_id, slug=candidate).first():
+        tail = f"-{suffix}"
+        candidate = f"{clean_base[: 80 - len(tail)]}{tail}"
+        suffix += 1
+    return candidate
+
+
+def _persist_imported_docx(
+    db: Session,
+    user: User,
+    dept: Department,
+    category_id: Optional[str],
+    file_token: str,
+    title: str,
+    slug: str,
+    content_markdown: str,
+    change_summary: Optional[str],
+    original_filename: Optional[str] = None,
+    action_name: str = "DOCUMENT_IMPORT_DOCX",
+) -> Document:
+    """Persiste documento em rascunho, v1, arquivo original, Media e trilha de auditoria."""
+    temp_file = STORAGE_TEMP_DIR / f"{file_token}.docx"
+    if not temp_file.exists():
+        raise HTTPException(status_code=404, detail="Arquivo original temporário expirou ou não foi encontrado")
+
+    with open(temp_file, "rb") as f:
+        file_bytes = f.read()
+
+    sha256 = calculate_sha256(file_bytes)
+    size_bytes = len(file_bytes)
+
+    doc = Document(
+        title=title,
+        slug=slug,
+        department_id=dept.id,
+        category_id=category_id if category_id else None,
+        owner_user_id=user.id,
+        status="draft",
+    )
+    db.add(doc)
+    db.flush()
+
+    final_filename = f"{doc.id}_{file_token}.docx"
+    final_path = STORAGE_ORIGINALS_DIR / final_filename
+    shutil.move(str(temp_file), str(final_path))
+
+    v1 = DocumentVersion(
+        document_id=doc.id,
+        version_number=1,
+        title_snapshot=doc.title,
+        content_markdown=content_markdown,
+        change_summary=change_summary or "Importação do acervo original em DOCX",
+        created_by=user.id,
+    )
+    db.add(v1)
+    db.flush()
+
+    stored_original_name = original_filename or f"{slug}.docx"
+    media_entry = Media(
+        document_id=doc.id,
+        created_in_version_id=v1.id,
+        uploaded_by=user.id,
+        original_filename=stored_original_name,
+        storage_key=str(final_filename),
+        mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        size_bytes=size_bytes,
+        sha256=sha256,
+    )
+    db.add(media_entry)
+
+    audit = AuditLog(
+        actor_user_id=user.id,
+        action=action_name,
+        target_type="document",
+        target_id=doc.id,
+        details={
+            "original_filename": stored_original_name,
+            "sha256": sha256,
+            "size_bytes": size_bytes,
+            "department": dept.name,
+        },
+    )
+    db.add(audit)
+    db.commit()
+    return doc
+
+
 @api_router.post("/imports/docx-upload")
 def docx_upload(
     file: UploadFile = File(...),
@@ -1030,33 +1155,8 @@ def docx_upload(
     else:
         contents = file.read()
 
-    if not contents or len(contents) == 0:
-        raise HTTPException(
-            status_code=400,
-            detail="O arquivo DOCX enviado está vazio.",
-        )
-
-    max_bytes = settings.MAX_DOC_SIZE_MB * 1024 * 1024  # 50MB conforme ADR-005
-    if len(contents) > max_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail=f"O arquivo excede o limite máximo permitido de {settings.MAX_DOC_SIZE_MB}MB.",
-        )
-
-    # Validação estrutural do pacote OpenXML (.docx é um container ZIP contendo word/document.xml)
-    if not zipfile.is_zipfile(io.BytesIO(contents)):
-        raise HTTPException(
-            status_code=400,
-            detail="Arquivo DOCX inválido ou corrompido (estrutura OpenXML ausente).",
-        )
-
     try:
-        with zipfile.ZipFile(io.BytesIO(contents)) as zf:
-            if "word/document.xml" not in zf.namelist():
-                raise HTTPException(
-                    status_code=400,
-                    detail="Arquivo DOCX inválido: documento principal (word/document.xml) não encontrado.",
-                )
+        _validate_docx_bytes(contents)
         extracted = extract_docx_content(contents, file.filename)
         return extracted
     except HTTPException:
@@ -1067,6 +1167,7 @@ def docx_upload(
             detail="Falha ao processar o arquivo DOCX. Verifique se o documento não está corrompido.",
         )
 
+
 @api_router.post("/imports/docx-confirm")
 def docx_confirm(
     req: DocxConfirmRequest,
@@ -1076,7 +1177,6 @@ def docx_confirm(
     """
     Consolida o rascunho importado, armazena o DOCX original em definitivo e vincula metadados.
     """
-    # 1. Valida departamento e permissão de importação no departamento de destino
     dept = db.query(Department).filter_by(id=req.department_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento de destino não encontrado")
@@ -1087,79 +1187,23 @@ def docx_confirm(
             detail="Você não possui permissão para importar documentos neste departamento.",
         )
 
-    # 2. Valida duplicidade de slug no departamento (ADR-005)
     existing = db.query(Document).filter_by(department_id=dept.id, slug=req.slug).first()
     if existing:
         raise HTTPException(status_code=409, detail=f"Já existe um documento com o slug '{req.slug}' no departamento {dept.name}")
 
-    # 3. Localiza arquivo temporário
-    temp_file = STORAGE_TEMP_DIR / f"{req.file_token}.docx"
-    if not temp_file.exists():
-        raise HTTPException(status_code=404, detail="Arquivo original temporário expirou ou não foi encontrado")
-
-    with open(temp_file, "rb") as f:
-        file_bytes = f.read()
-
-    sha256 = calculate_sha256(file_bytes)
-    size_bytes = len(file_bytes)
-
-    # 4. Cria Documento (Rascunho inicial obrigatório conforme context.md)
-    doc = Document(
+    doc = _persist_imported_docx(
+        db=db,
+        user=user,
+        dept=dept,
+        category_id=req.category_id,
+        file_token=req.file_token,
         title=req.title,
         slug=req.slug,
-        department_id=dept.id,
-        category_id=req.category_id if req.category_id else None,
-        owner_user_id=user.id,
-        status="draft"
-    )
-    db.add(doc)
-    db.flush()
-
-    # 5. Move arquivo original para o storage permanente
-    final_filename = f"{doc.id}_{req.file_token}.docx"
-    final_path = STORAGE_ORIGINALS_DIR / final_filename
-    shutil.move(str(temp_file), str(final_path))
-
-    # 6. Cria Versão 1 (Snapshot imutável)
-    v1 = DocumentVersion(
-        document_id=doc.id,
-        version_number=1,
-        title_snapshot=doc.title,
         content_markdown=req.content_markdown,
-        change_summary=req.change_summary or "Importação do acervo original em DOCX",
-        created_by=user.id
-    )
-    db.add(v1)
-    db.flush()
-
-    # 7. Registra arquivo DOCX original na tabela Media
-    media_entry = Media(
-        document_id=doc.id,
-        created_in_version_id=v1.id,
-        uploaded_by=user.id,
+        change_summary=req.change_summary,
         original_filename=f"{req.slug}.docx",
-        storage_key=str(final_filename),
-        mime_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        size_bytes=size_bytes,
-        sha256=sha256
+        action_name="DOCUMENT_IMPORT_DOCX",
     )
-    db.add(media_entry)
-
-    # 8. Trilha de auditoria
-    audit = AuditLog(
-        actor_user_id=user.id,
-        action="DOCUMENT_IMPORT_DOCX",
-        target_type="document",
-        target_id=doc.id,
-        details={
-            "original_filename": f"{req.slug}.docx",
-            "sha256": sha256,
-            "size_bytes": size_bytes,
-            "department": dept.name
-        }
-    )
-    db.add(audit)
-    db.commit()
 
     return {
         "message": "Manual importado com sucesso como rascunho!",
@@ -1167,6 +1211,171 @@ def docx_confirm(
         "title": doc.title,
         "slug": doc.slug,
         "department_slug": dept.slug
+    }
+
+
+@api_router.post("/imports/docx-batch")
+def docx_batch_upload(
+    department_id: str = Form(...),
+    category_id: Optional[str] = Form(None),
+    files: List[UploadFile] = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Importação em lote de múltiplos `.docx` ou pacotes `.zip` (ex.: exportados de pastas do Dropbox)
+    para um departamento/categoria de destino, criando cada procedimento como rascunho (`draft`).
+    """
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Sessão não autenticada. Faça login para continuar.",
+        )
+
+    dept = db.query(Department).filter_by(id=department_id).first()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Departamento de destino não encontrado")
+
+    if not can_user_import_documents(user, db, department_id=dept.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Você não possui permissão para importar documentos neste departamento.",
+        )
+
+    resolved_category_id = category_id.strip() if category_id and category_id.strip() else None
+    if resolved_category_id:
+        cat = db.query(Category).filter_by(id=resolved_category_id, department_id=dept.id).first()
+        if not cat:
+            raise HTTPException(status_code=404, detail="Categoria de destino não encontrada neste departamento")
+
+    entries: List[tuple[str, bytes]] = []
+    total_extracted_bytes = 0
+
+    for upload in files:
+        if not upload or not upload.filename:
+            continue
+        raw_name = Path(upload.filename).name
+        lower_name = raw_name.lower()
+        raw_bytes = upload.file.read() if hasattr(upload, "file") else upload.read()
+
+        if lower_name.endswith(".docx"):
+            if raw_name.startswith("~$") or raw_name.startswith("."):
+                continue
+            total_extracted_bytes += len(raw_bytes)
+            if total_extracted_bytes > MAX_BATCH_TOTAL_BYTES:
+                raise HTTPException(status_code=413, detail="O lote excede o limite total de 150 MB.")
+            entries.append((raw_name, raw_bytes))
+        elif lower_name.endswith(".zip"):
+            if not zipfile.is_zipfile(io.BytesIO(raw_bytes)):
+                raise HTTPException(status_code=400, detail=f"O arquivo '{raw_name}' não é um ZIP válido.")
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    member_name = info.filename
+                    base_name = Path(member_name).name
+                    if (
+                        "__MACOSX" in member_name
+                        or base_name.startswith(".")
+                        or base_name.startswith("~$")
+                        or not base_name.lower().endswith(".docx")
+                    ):
+                        continue
+                    if len(entries) >= MAX_BATCH_DOCX_FILES:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"O lote excede o limite de {MAX_BATCH_DOCX_FILES} arquivos .docx por envio.",
+                        )
+                    if info.file_size > settings.MAX_DOC_SIZE_MB * 1024 * 1024:
+                        entries.append((base_name, zf.read(info.filename)))
+                        continue
+                    total_extracted_bytes += info.file_size
+                    if total_extracted_bytes > MAX_BATCH_TOTAL_BYTES:
+                        raise HTTPException(status_code=413, detail="O conteúdo extraído do ZIP excede o limite de 150 MB.")
+                    entries.append((base_name, zf.read(info.filename)))
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Formato não suportado em '{raw_name}'. Envie arquivos .docx ou pacotes .zip.",
+            )
+
+    if len(entries) > MAX_BATCH_DOCX_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"O lote excede o limite de {MAX_BATCH_DOCX_FILES} arquivos .docx por envio.",
+        )
+
+    if not entries:
+        raise HTTPException(
+            status_code=400,
+            detail="Nenhum arquivo .docx válido foi encontrado nos arquivos enviados.",
+        )
+
+    results = []
+    imported_count = 0
+    failed_count = 0
+
+    for filename, contents in entries:
+        file_token: Optional[str] = None
+        try:
+            _validate_docx_bytes(contents)
+            extracted = extract_docx_content(contents, filename)
+            file_token = extracted["file_token"]
+            unique_slug = _resolve_unique_slug(db, dept.id, extracted["suggested_slug"])
+            doc = _persist_imported_docx(
+                db=db,
+                user=user,
+                dept=dept,
+                category_id=resolved_category_id,
+                file_token=file_token,
+                title=extracted["suggested_title"] or Path(filename).stem,
+                slug=unique_slug,
+                content_markdown=extracted.get("markdown", ""),
+                change_summary=f"Importação em lote via DOCX ({filename})",
+                original_filename=filename,
+                action_name="DOCUMENT_IMPORT_DOCX_BATCH",
+            )
+            imported_count += 1
+            results.append({
+                "filename": filename,
+                "status": "imported",
+                "document_id": doc.id,
+                "title": doc.title,
+                "slug": doc.slug,
+                "department_slug": dept.slug,
+                "warnings": extracted.get("warnings", []),
+            })
+        except HTTPException as exc:
+            db.rollback()
+            if file_token:
+                orphan = STORAGE_TEMP_DIR / f"{file_token}.docx"
+                if orphan.exists():
+                    orphan.unlink(missing_ok=True)
+            failed_count += 1
+            results.append({
+                "filename": filename,
+                "status": "error",
+                "error": exc.detail,
+            })
+        except Exception:
+            db.rollback()
+            if file_token:
+                orphan = STORAGE_TEMP_DIR / f"{file_token}.docx"
+                if orphan.exists():
+                    orphan.unlink(missing_ok=True)
+            failed_count += 1
+            results.append({
+                "filename": filename,
+                "status": "error",
+                "error": "Falha ao processar o arquivo DOCX.",
+            })
+
+    return {
+        "message": f"Lote processado: {imported_count} importado(s), {failed_count} falha(s).",
+        "department_slug": dept.slug,
+        "imported_count": imported_count,
+        "failed_count": failed_count,
+        "items": results,
     }
 
 @api_router.get("/media/{media_id}")

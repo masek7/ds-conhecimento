@@ -555,15 +555,15 @@ export function DocumentEditorPage() {
       </div>
 
       {/* 2. Área Central de Edição (Conforme o Modo Escolhido) */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="min-w-0 flex-1 overflow-y-auto">
         {mode === 'visual' ? (
-          <div className="mx-auto max-w-4xl py-6 px-4">
+          <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 xl:max-w-6xl">
             <div className="rounded-2xl border border-border-default bg-surface shadow-xs">
               <EditorContent editor={editor} />
             </div>
           </div>
         ) : mode === 'markdown' ? (
-          <div className="mx-auto max-w-4xl py-6 px-4">
+          <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 xl:max-w-6xl">
             <div className="rounded-2xl border border-border-default bg-surface p-4 shadow-xs">
               <textarea
                 value={markdownContent}
@@ -575,16 +575,16 @@ export function DocumentEditorPage() {
           </div>
         ) : (
           /* Modo Lado a Lado (Split View) */
-          <div className="grid h-full grid-cols-2 divide-x divide-border-default">
-            <div className="h-full overflow-y-auto bg-surface p-4">
+          <div className="grid h-full grid-cols-1 divide-y divide-border-default md:grid-cols-2 md:divide-x md:divide-y-0">
+            <div className="h-full min-w-0 overflow-y-auto bg-surface p-4">
               <textarea
                 value={markdownContent}
                 onChange={(e) => setMarkdownContent(e.target.value)}
                 placeholder="Escreva a documentação em Markdown GFM..."
-                className="h-full w-full resize-none bg-transparent font-mono text-xs leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
+                className="h-full min-h-[300px] w-full resize-none bg-transparent font-mono text-xs leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
               />
             </div>
-            <div className="h-full overflow-y-auto bg-surface p-6">
+            <div className="h-full min-w-0 overflow-y-auto bg-surface p-6">
               <div
                 className="ds-prose markdown-body"
                 dangerouslySetInnerHTML={{

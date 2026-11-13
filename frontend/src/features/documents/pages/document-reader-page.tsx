@@ -201,7 +201,7 @@ export function DocumentReaderPage() {
     document.status === 'published' ? 'Publicado Oficial' : statusMeta.label;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 xl:px-10">
       {/* Banner de Snapshot Histórico */}
       {historicalSnapshotVersion !== null ? (
         <div
@@ -249,10 +249,16 @@ export function DocumentReaderPage() {
         </div>
       ) : null}
 
-      {/* Grid Condicional: se houver subseções, exibe 2 colunas; se não, centraliza perfeitamente */}
-      <div className={hasHeadings ? 'grid grid-cols-1 gap-8 lg:grid-cols-12' : 'mx-auto max-w-4xl'}>
+      {/* Grid Condicional: se houver subseções, exibe coluna fluida + Sumário lateral; se não, centraliza perfeitamente */}
+      <div
+        className={
+          hasHeadings
+            ? 'grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_240px] xl:grid-cols-[minmax(0,1fr)_260px]'
+            : 'mx-auto w-full max-w-4xl'
+        }
+      >
         {/* Coluna Principal: Artigo Documental Normativo */}
-        <main className={hasHeadings ? 'lg:col-span-9' : 'w-full'}>
+        <main className="min-w-0 w-full">
           <div className="rounded-2xl border border-border-default bg-surface p-6 shadow-xs sm:p-8">
             {/* 3.2 Cabeçalho do Documento — Hierarquia Rigorosa com Espaçamentos Refinados */}
             <header data-testid="document-header" className="border-b border-border-subtle pb-5">
@@ -363,7 +369,7 @@ export function DocumentReaderPage() {
 
         {/* 3.4 Coluna Direita: Sumário Lateral Exclusivo (Apenas quando houver subseções) */}
         {hasHeadings ? (
-          <aside aria-label="Sumário do documento" className="hidden lg:block lg:col-span-3">
+          <aside aria-label="Sumário do documento" className="hidden min-w-0 lg:block">
             <div className="sticky top-20 rounded-2xl border border-border-default bg-surface p-4 shadow-xs">
               <div className="flex items-center gap-2 border-b border-border-subtle pb-3 text-xs font-bold uppercase tracking-wider text-ink">
                 <ListOrdered className="h-4 w-4 text-ink-secondary" />

@@ -120,7 +120,7 @@ export function CatalogPage({
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 xl:px-10">
       {/* Cabeçalho Institucional do Acervo */}
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border-default pb-5 sm:flex-row sm:items-end">
         <div>
@@ -214,7 +214,7 @@ export function CatalogPage({
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
+            <div className="relative w-full sm:w-72 lg:w-80">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
               <Input
                 type="text"
@@ -323,7 +323,7 @@ export function CatalogPage({
             /* Visão Slite (Cards Institucionais por Sistema) */
             <div
               data-testid="catalog-layout-slite"
-              className="grid grid-cols-1 gap-4 md:grid-cols-2"
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
             >
               {effectiveDocs.map((doc) => {
                 const docRoute = `/documents/${doc.department_slug}/${doc.slug}`;
@@ -335,15 +335,17 @@ export function CatalogPage({
                   <Link
                     key={doc.id}
                     to={docRoute}
-                    className="group flex flex-col justify-between rounded-xl border border-border-default bg-surface p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
+                    className="group flex min-w-0 flex-col justify-between rounded-xl border border-border-default bg-surface p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                          <FolderKanban className="h-3.5 w-3.5 text-ink-muted" />
-                          <span>{doc.category_name || doc.department_name}</span>
+                        <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink-secondary">
+                          <FolderKanban className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                          <span className="truncate">{doc.category_name || doc.department_name}</span>
                         </span>
-                        <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
+                        <Badge variant={statusMeta.badgeVariant} className="shrink-0">
+                          {statusMeta.label}
+                        </Badge>
                       </div>
                       <h2 className="mt-2.5 text-base font-bold text-ink transition-colors group-hover:text-brand">
                         {doc.title}
@@ -355,14 +357,16 @@ export function CatalogPage({
                       ) : null}
                     </div>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-3 text-xs text-ink-secondary">
-                      <span className="flex items-center gap-1.5">
-                        <Building2 className="h-3.5 w-3.5 text-ink-muted" />
-                        <span>{doc.department_name}</span>
+                    <div className="mt-4 flex min-w-0 items-center justify-between gap-2 border-t border-border-subtle pt-3 text-xs text-ink-secondary">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                        <span className="truncate">{doc.department_name}</span>
                       </span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] text-ink-muted">{doc.slug}</span>
-                        <span className="font-mono font-semibold text-ink">{ver}</span>
+                      <div className="flex min-w-0 shrink items-center gap-2">
+                        <span className="max-w-[160px] truncate font-mono text-[11px] text-ink-muted">
+                          {doc.slug}
+                        </span>
+                        <span className="shrink-0 font-mono font-semibold text-ink">{ver}</span>
                       </div>
                     </div>
                   </Link>

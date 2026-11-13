@@ -101,7 +101,7 @@ export function LoginPage() {
   const activeAlertMessage = errorMessage || sessionExpiredMessage;
 
   return (
-    <div className="relative flex min-h-screen flex-col justify-between bg-surface-secondary px-4 py-8 sm:px-6 lg:px-8">
+    <div className="relative flex h-full w-full flex-col justify-between overflow-y-auto bg-surface-secondary px-4 py-8 sm:px-6 lg:px-8">
       <div className="flex justify-end">
         <button
           type="button"

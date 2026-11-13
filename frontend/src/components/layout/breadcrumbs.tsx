@@ -126,7 +126,7 @@ export function Breadcrumbs({ className }: { className?: string }) {
                 <Link
                   to={item.href}
                   title={item.label}
-                  className="max-w-[100px] sm:max-w-[140px] md:max-w-[180px] truncate text-ink-secondary transition-colors hover:text-ink"
+                  className="max-w-[100px] truncate text-ink-secondary transition-colors hover:text-ink sm:max-w-[160px] lg:max-w-[220px] xl:max-w-[280px]"
                 >
                   {item.label}
                 </Link>
@@ -135,10 +135,10 @@ export function Breadcrumbs({ className }: { className?: string }) {
                   aria-current={isLast ? 'page' : undefined}
                   title={item.label}
                   className={cn(
-                    'max-w-[120px] sm:max-w-[200px] md:max-w-[320px] lg:max-w-[460px] truncate',
+                    'truncate',
                     isLast
-                      ? 'font-semibold text-ink'
-                      : 'text-ink-secondary'
+                      ? 'block min-w-0 font-semibold text-ink'
+                      : 'max-w-[120px] text-ink-secondary sm:max-w-[180px] lg:max-w-[240px]'
                   )}
                 >
                   {item.label}

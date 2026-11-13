@@ -125,7 +125,7 @@ export function CatalogShellPage({
   }, [deptSlug, catSlug, statusFilter, searchQuery]);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 xl:px-10">
       {/* Cabeçalho Institucional do Acervo */}
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border-default pb-5 sm:flex-row sm:items-end">
         <div>
@@ -277,7 +277,7 @@ export function CatalogShellPage({
         /* Visão Padrão Slite (Cards Institucionais por Sistema) */
         <div
           data-testid="catalog-layout-slite"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
         >
           {filteredDocs.map((doc) => (
             <Link
