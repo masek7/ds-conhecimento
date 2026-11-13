@@ -120,6 +120,7 @@ export function GovernancePage() {
       refetchCats(),
       queryClient.invalidateQueries({ queryKey: ['navigation'] }),
       queryClient.invalidateQueries({ queryKey: ['departments'] }),
+      queryClient.invalidateQueries({ queryKey: ['categories'] }),
     ]);
   };
 
