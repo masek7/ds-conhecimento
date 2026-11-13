@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { DocumentDetails } from '@/features/documents/api/documents-api';
+import type { DocumentDetails, CommentAnchorData } from '@/features/documents/api/documents-api';
 
 export type CatalogLayoutMode = 'slite' | 'linear';
 
@@ -56,6 +56,8 @@ export interface ShellContextValue {
   setActiveDocument: (doc: DocumentDetails | null) => void;
   historicalSnapshotVersion: number | null;
   setHistoricalSnapshotVersion: (version: number | null) => void;
+  pendingCommentAnchor: CommentAnchorData | null;
+  setPendingCommentAnchor: (anchor: CommentAnchorData | null) => void;
 
   // Triggers de ações delegadas do Topbar para o Editor
   editorSaveDraftTrigger: number;
@@ -101,6 +103,7 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
   // Documento Ativo
   const [activeDocument, setActiveDocument] = React.useState<DocumentDetails | null>(null);
   const [historicalSnapshotVersion, setHistoricalSnapshotVersion] = React.useState<number | null>(null);
+  const [pendingCommentAnchor, setPendingCommentAnchor] = React.useState<CommentAnchorData | null>(null);
 
   // Ações do Editor disparadas do TopBar
   const [editorSaveDraftTrigger, setEditorSaveDraftTrigger] = React.useState(0);
@@ -201,6 +204,8 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
       setActiveDocument,
       historicalSnapshotVersion,
       setHistoricalSnapshotVersion,
+      pendingCommentAnchor,
+      setPendingCommentAnchor,
       editorSaveDraftTrigger,
       triggerEditorSaveDraft,
       editorPublishTrigger,
@@ -234,6 +239,7 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
       closePublishDialog,
       activeDocument,
       historicalSnapshotVersion,
+      pendingCommentAnchor,
       editorSaveDraftTrigger,
       triggerEditorSaveDraft,
       editorPublishTrigger,

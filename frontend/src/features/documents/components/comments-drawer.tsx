@@ -1,10 +1,11 @@
 import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { MessageSquare, X, Send, CheckCircle2, Clock } from 'lucide-react';
+import { MessageSquare, X, Send, CheckCircle2, Clock, Quote, AlertTriangle } from 'lucide-react';
 import { useShell } from '@/features/shell/context/shell-context';
 import {
   addDocumentCommentApi,
   resolveDocumentCommentApi,
+  type CommentAnchorData,
 } from '@/features/documents/api/documents-api';
 import { getApiErrorMessage } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
@@ -12,8 +13,14 @@ import { cn } from '@/lib/utils';
 
 export function CommentsDrawer() {
   const queryClient = useQueryClient();
-  const { isCommentsDrawerOpen, closeCommentsDrawer, activeDocument, setActiveDocument } =
-    useShell();
+  const {
+    isCommentsDrawerOpen,
+    closeCommentsDrawer,
+    activeDocument,
+    setActiveDocument,
+    pendingCommentAnchor,
+    setPendingCommentAnchor,
+  } = useShell();
 
   const [newCommentBody, setNewCommentBody] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -45,13 +52,18 @@ export function CommentsDrawer() {
     setIsSubmitting(true);
     setErrorMsg(null);
     try {
-      const added = await addDocumentCommentApi(activeDocument.id, newCommentBody.trim());
+      const added = await addDocumentCommentApi(
+        activeDocument.id,
+        newCommentBody.trim(),
+        pendingCommentAnchor ?? undefined
+      );
       // Atualiza o documento ativo em memória imediatamente
       setActiveDocument({
         ...activeDocument,
         comments: [added, ...activeDocument.comments],
       });
       setNewCommentBody('');
+      setPendingCommentAnchor(null);
       await queryClient.invalidateQueries({ queryKey: ['document'] });
     } catch (err) {
       setErrorMsg(getApiErrorMessage(err, 'Falha ao adicionar comentário.'));
@@ -164,6 +176,36 @@ export function CommentsDrawer() {
                   <span className="text-[10px] text-ink-muted">{comm.created_at}</span>
                 </div>
 
+                {(() => {
+                  const anchorObj: CommentAnchorData | null =
+                    comm.anchor_data && typeof comm.anchor_data === 'object'
+                      ? comm.anchor_data
+                      : typeof comm.anchor_data === 'string' && comm.anchor_data.trim()
+                        ? { quote: comm.anchor_data }
+                        : null;
+                  if (!anchorObj?.quote) return null;
+                  const verNum = anchorObj.version_number ?? comm.version_number;
+                  return (
+                    <div className="mt-2 rounded-lg border-l-2 border-brand-primary bg-surface-secondary/70 px-2.5 py-1.5 text-[11px] text-ink-secondary">
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1 font-semibold text-ink-muted">
+                          <Quote className="h-3 w-3" />
+                          <span>Trecho citado{verNum ? ` (v${verNum})` : ''}</span>
+                        </span>
+                        {comm.is_anchor_outdated ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            Trecho alterado
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="italic line-clamp-3 text-ink-secondary">
+                        “{anchorObj.quote}”
+                      </p>
+                    </div>
+                  );
+                })()}
+
                 <p className="mt-2 text-xs leading-relaxed text-ink whitespace-pre-wrap">
                   {comm.body}
                 </p>
@@ -190,6 +232,26 @@ export function CommentsDrawer() {
 
         {/* Formulário de Novo Comentário */}
         <form onSubmit={handleAddComment} className="border-t border-border-default bg-surface-secondary/60 p-4">
+          {pendingCommentAnchor ? (
+            <div className="mb-2.5 flex items-start justify-between gap-2 rounded-lg border border-border-default bg-surface p-2 text-[11px]">
+              <div className="min-w-0">
+                <span className="block font-semibold text-brand-primary">
+                  Ancorado no trecho{pendingCommentAnchor.version_number ? ` (v${pendingCommentAnchor.version_number})` : ''}:
+                </span>
+                <span className="block italic text-ink-secondary line-clamp-2">
+                  “{pendingCommentAnchor.quote}”
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Remover trecho ancorado"
+                onClick={() => setPendingCommentAnchor(null)}
+                className="rounded p-0.5 text-ink-muted hover:bg-surface-secondary hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : null}
           <label className="block text-xs font-semibold text-ink mb-1.5">
             Adicionar Comentário ou Apontamento
           </label>

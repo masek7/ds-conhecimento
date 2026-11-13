@@ -17,6 +17,7 @@ import {
   Eye,
   FileCode,
   Send,
+  ImagePlus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,6 +36,7 @@ import {
   joinDocumentEditQueueApi,
   leaveDocumentEditQueueApi,
   getDocumentLockStatusApi,
+  uploadDocumentMediaApi,
   type DocumentDetails,
   type DocumentLockStatus,
 } from '@/features/documents/api/documents-api';
@@ -78,6 +80,9 @@ export function DocumentEditorPage() {
   const [hasActiveLock, setHasActiveLock] = React.useState(false);
   const [isLockDialogOpen, setIsLockDialogOpen] = React.useState(false);
   const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
+  const [isUploadingMedia, setIsUploadingMedia] = React.useState(false);
+  const mediaInputRef = React.useRef<HTMLInputElement | null>(null);
+  const handleMediaUploadRef = React.useRef<(file: File) => Promise<void>>(async () => {});
   const hasActiveLockRef = React.useRef(false);
   React.useEffect(() => {
     hasActiveLockRef.current = hasActiveLock;
@@ -242,6 +247,24 @@ export function DocumentEditorPage() {
       attributes: {
         class: 'ds-prose markdown-body min-h-[500px] p-6 focus:outline-none',
       },
+      handlePaste: (_view, event) => {
+        const files = Array.from(event.clipboardData?.files ?? []);
+        if (files.length === 0) return false;
+        event.preventDefault();
+        for (const file of files) {
+          void handleMediaUploadRef.current(file);
+        }
+        return true;
+      },
+      handleDrop: (_view, event) => {
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        if (files.length === 0) return false;
+        event.preventDefault();
+        for (const file of files) {
+          void handleMediaUploadRef.current(file);
+        }
+        return true;
+      },
     },
     onUpdate: ({ editor: ed }) => {
       try {
@@ -297,6 +320,61 @@ export function DocumentEditorPage() {
       editor.setEditable(hasActiveLock);
     }
   }, [editor, hasActiveLock]);
+
+  const handleMediaUpload = React.useCallback(
+    async (file: File) => {
+      if (!document?.id) return;
+      if (!hasActiveLockRef.current) {
+        setIsLockDialogOpen(true);
+        toastRef.current.warning(
+          'Edição bloqueada',
+          'É necessário possuir o bloqueio ativo para enviar imagens ou anexos.'
+        );
+        return;
+      }
+      setIsUploadingMedia(true);
+      try {
+        const uploaded = await uploadDocumentMediaApi(document.id, file);
+        if (uploaded.is_image) {
+          if (mode === 'visual' && editor && !editor.isDestroyed) {
+            editor
+              .chain()
+              .focus()
+              .setImage({ src: uploaded.url, alt: uploaded.original_filename })
+              .run();
+          } else {
+            const snippet = `\n![${uploaded.original_filename}](${uploaded.url})\n`;
+            setMarkdownContent((prev) => `${prev}${snippet}`);
+          }
+          toastRef.current.success('Imagem inserida', uploaded.original_filename);
+        } else {
+          const linkMd = `[📎 ${uploaded.original_filename}](${uploaded.url})`;
+          if (mode === 'visual' && editor && !editor.isDestroyed) {
+            editor
+              .chain()
+              .focus()
+              .insertContent(`<a href="${uploaded.url}">📎 ${uploaded.original_filename}</a> `)
+              .run();
+          } else {
+            setMarkdownContent((prev) => `${prev}\n${linkMd}\n`);
+          }
+          toastRef.current.success('Anexo inserido', uploaded.original_filename);
+        }
+      } catch (err) {
+        toastRef.current.error(
+          'Falha no envio de mídia',
+          getApiErrorMessage(err, 'Não foi possível enviar o arquivo.')
+        );
+      } finally {
+        setIsUploadingMedia(false);
+      }
+    },
+    [document?.id, editor, mode]
+  );
+
+  React.useEffect(() => {
+    handleMediaUploadRef.current = handleMediaUpload;
+  }, [handleMediaUpload]);
 
   const handleJoinQueue = React.useCallback(async () => {
     if (!document?.id) return;
@@ -713,6 +791,29 @@ export function DocumentEditorPage() {
           >
             <TableIcon className="h-4 w-4" />
           </button>
+          <button
+            type="button"
+            title="Inserir Imagem ou Anexo"
+            aria-label="Inserir Imagem ou Anexo"
+            disabled={!hasActiveLock || isUploadingMedia}
+            onClick={() => mediaInputRef.current?.click()}
+            className="rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40"
+          >
+            <ImagePlus className="h-4 w-4" />
+          </button>
+          <input
+            ref={mediaInputRef}
+            type="file"
+            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.csv,.txt"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                void handleMediaUpload(file);
+              }
+              e.target.value = '';
+            }}
+          />
         </div>
 
         {/* Grupo Direito: Alternadores de Modo (Visual, Markdown, Lado a Lado) */}

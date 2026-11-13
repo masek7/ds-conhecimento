@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import time
+import uuid
 import zipfile
 from collections import defaultdict
 from pathlib import Path
@@ -30,9 +31,14 @@ from app.modules.export.pdf_service import generate_document_pdf
 from app.modules.search.service import search_documents
 from app.modules.admin.service import (
     AdminCreateUserRequest, AdminUpdateUserRequest, AdminUserStatusRequest,
+    AdminDepartmentCreateRequest, AdminDepartmentUpdateRequest,
+    AdminCategoryCreateRequest, AdminCategoryUpdateRequest,
     require_admin, get_all_users_for_admin, create_user_by_admin,
     update_user_by_admin, toggle_user_active_status, list_audit_trail,
-    generate_audit_csv_export
+    generate_audit_csv_export,
+    list_departments_for_admin, create_department_by_admin, update_department_by_admin,
+    list_categories_for_admin, create_category_by_admin, update_category_by_admin,
+    delete_category_by_admin,
 )
 
 api_router = APIRouter(prefix="/api")
@@ -727,6 +733,8 @@ def get_document_details(
             "body": c.body,
             "author": c.author.display_name if c.author else "Anônimo",
             "is_resolved": c.is_resolved,
+            "version_id": c.version_id,
+            "version_number": next((v.version_number for v in versions if v.id == c.version_id), None),
             "anchor_data": c.anchor_data,
             "is_anchor_outdated": c.is_anchor_outdated,
             "created_at": c.created_at.strftime("%d/%m/%Y %H:%M")
@@ -924,6 +932,21 @@ def save_document_draft(
         created_by=user.id
     )
     db.add(new_ver)
+
+    # Atualiza âncoras de comentários não resolvidos se o trecho citado não existir mais
+    anchored_comments = (
+        db.query(Comment)
+        .filter(
+            Comment.document_id == doc.id,
+            Comment.is_resolved == False,  # noqa: E712
+            Comment.anchor_data.isnot(None),
+        )
+        .all()
+    )
+    for c in anchored_comments:
+        quote = c.anchor_data.get("quote") if isinstance(c.anchor_data, dict) else None
+        if isinstance(quote, str) and quote.strip():
+            c.is_anchor_outdated = quote.strip() not in req.content_markdown
 
     audit = AuditLog(
         actor_user_id=user.id,
@@ -1208,21 +1231,50 @@ def add_comment(
     if not doc or not check_document_access(user, doc, "view", db):
         raise HTTPException(status_code=403, detail="Acesso não autorizado")
 
+    resolved_version_id = req.version_id
+    version_number = None
+    if resolved_version_id:
+        ver = db.query(DocumentVersion).filter_by(id=resolved_version_id, document_id=doc.id).first()
+        if ver:
+            version_number = ver.version_number
+    else:
+        target_ver = None
+        if doc.published_version_id:
+            target_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+        if not target_ver:
+            target_ver = (
+                db.query(DocumentVersion)
+                .filter_by(document_id=doc.id)
+                .order_by(DocumentVersion.version_number.desc())
+                .first()
+            )
+        if target_ver:
+            resolved_version_id = target_ver.id
+            version_number = target_ver.version_number
+
     new_comment = Comment(
         document_id=doc.id,
-        version_id=req.version_id,
+        version_id=resolved_version_id,
         author_id=user.id,
         body=req.body,
         anchor_data=req.anchor_data
     )
     db.add(new_comment)
     db.commit()
+    db.refresh(new_comment)
 
     return {
         "message": "Comentário adicionado com sucesso!",
+        "id": new_comment.id,
         "comment_id": new_comment.id,
         "author": user.display_name,
-        "body": new_comment.body
+        "body": new_comment.body,
+        "is_resolved": new_comment.is_resolved,
+        "version_id": new_comment.version_id,
+        "version_number": version_number,
+        "anchor_data": new_comment.anchor_data,
+        "is_anchor_outdated": new_comment.is_anchor_outdated,
+        "created_at": new_comment.created_at.strftime("%d/%m/%Y %H:%M") if new_comment.created_at else "",
     }
 
 @api_router.post("/comments/{comment_id}/resolve")
@@ -1629,6 +1681,90 @@ def docx_batch_upload(
         "items": results,
     }
 
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+ALLOWED_ATTACHMENT_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt"}
+
+
+@api_router.post("/documents/{doc_id}/media")
+def upload_document_media(
+    doc_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para enviar mídia neste documento.")
+
+    if not file or not file.filename:
+        raise HTTPException(status_code=400, detail="Arquivo inválido.")
+
+    original_name = Path(file.filename).name
+    ext = Path(original_name).suffix.lower()
+    is_image = ext in ALLOWED_IMAGE_EXTENSIONS
+    if not is_image and ext not in ALLOWED_ATTACHMENT_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Formato não suportado. Envie imagens (.png, .jpg, .webp, .gif) ou anexos (.pdf, .docx, .xlsx, .csv, .txt).",
+        )
+
+    contents = file.file.read() if hasattr(file, "file") else file.read()
+    size_bytes = len(contents)
+    if size_bytes == 0:
+        raise HTTPException(status_code=400, detail="O arquivo enviado está vazio.")
+
+    max_mb = settings.MAX_IMAGE_SIZE_MB if is_image else settings.MAX_DOC_SIZE_MB
+    if size_bytes > max_mb * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Arquivo excede o limite máximo de {max_mb} MB.",
+        )
+
+    media_token = uuid.uuid4().hex
+    storage_key = f"{media_token}{ext}"
+    STORAGE_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    target_path = STORAGE_MEDIA_DIR / storage_key
+    target_path.write_bytes(contents)
+
+    sha256_hex = calculate_sha256(contents)
+    mime_type = file.content_type or (
+        f"image/{ext.lstrip('.')}" if is_image else "application/octet-stream"
+    )
+
+    media_entry = Media(
+        document_id=doc.id,
+        uploaded_by=user.id,
+        original_filename=original_name,
+        storage_key=storage_key,
+        mime_type=mime_type,
+        size_bytes=size_bytes,
+        sha256=sha256_hex,
+    )
+    db.add(media_entry)
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="MEDIA_UPLOAD",
+            target_type="document",
+            target_id=doc.id,
+            details={"filename": original_name, "storage_key": storage_key, "size_bytes": size_bytes},
+        )
+    )
+    db.commit()
+    db.refresh(media_entry)
+
+    return {
+        "id": media_entry.id,
+        "url": f"/api/media/{media_token}",
+        "original_filename": original_name,
+        "mime_type": mime_type,
+        "size_bytes": size_bytes,
+        "is_image": is_image,
+    }
+
+
 @api_router.get("/media/{media_id}")
 def serve_media(
     media_id: str,
@@ -1646,7 +1782,13 @@ def serve_media(
             raise HTTPException(status_code=403, detail="Sem permissão para acessar esta mídia.")
 
     for f in STORAGE_MEDIA_DIR.glob(f"{safe_media_id}*"):
-        return FileResponse(path=str(f))
+        if media_record and not media_record.mime_type.startswith("image/"):
+            return FileResponse(
+                path=str(f),
+                media_type=media_record.mime_type,
+                filename=media_record.original_filename,
+            )
+        return FileResponse(path=str(f), media_type=media_record.mime_type if media_record else None)
     raise HTTPException(status_code=404, detail="Mídia não encontrada")
 
 # Rota retrocompatível para testes prévios
@@ -1702,3 +1844,67 @@ def admin_list_audit_logs(
 def admin_export_audit_csv(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_admin(current_user, db)
     return generate_audit_csv_export(db)
+
+
+@api_router.get("/admin/departments")
+def admin_list_departments(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_admin(current_user, db)
+    return list_departments_for_admin(db)
+
+
+@api_router.post("/admin/departments")
+def admin_create_department(
+    req: AdminDepartmentCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_admin(current_user, db)
+    return create_department_by_admin(req, current_user, db)
+
+
+@api_router.put("/admin/departments/{dept_id}")
+def admin_update_department(
+    dept_id: str,
+    req: AdminDepartmentUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_admin(current_user, db)
+    return update_department_by_admin(dept_id, req, current_user, db)
+
+
+@api_router.get("/admin/categories")
+def admin_list_categories(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    require_admin(current_user, db)
+    return list_categories_for_admin(db)
+
+
+@api_router.post("/admin/categories")
+def admin_create_category(
+    req: AdminCategoryCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_admin(current_user, db)
+    return create_category_by_admin(req, current_user, db)
+
+
+@api_router.put("/admin/categories/{cat_id}")
+def admin_update_category(
+    cat_id: str,
+    req: AdminCategoryUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_admin(current_user, db)
+    return update_category_by_admin(cat_id, req, current_user, db)
+
+
+@api_router.delete("/admin/categories/{cat_id}")
+def admin_delete_category(
+    cat_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_admin(current_user, db)
+    return delete_category_by_admin(cat_id, current_user, db)

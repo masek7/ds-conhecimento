@@ -97,3 +97,68 @@ export async function fetchAuditLogsApi(limit = 100, actionFilter?: string): Pro
   }
   return { total: 0, logs: [] };
 }
+
+export interface AdminDepartmentItem {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  is_active: boolean;
+  document_count: number;
+  category_count: number;
+}
+
+export interface AdminCategoryItem {
+  id: string;
+  name: string;
+  slug: string;
+  department_id: string | null;
+  department_name: string;
+  department_slug?: string | null;
+  document_count: number;
+}
+
+export async function fetchAdminDepartmentsApi(): Promise<AdminDepartmentItem[]> {
+  const res = await apiClient.get<AdminDepartmentItem[]>('/api/admin/departments');
+  return Array.isArray(res) ? res : [];
+}
+
+export async function createAdminDepartmentApi(payload: {
+  name: string;
+  slug?: string;
+  description?: string;
+  is_active?: boolean;
+}): Promise<AdminDepartmentItem> {
+  return apiClient.post<AdminDepartmentItem>('/api/admin/departments', payload);
+}
+
+export async function updateAdminDepartmentApi(
+  deptId: string,
+  payload: { name?: string; description?: string; is_active?: boolean }
+): Promise<AdminDepartmentItem> {
+  return apiClient.put<AdminDepartmentItem>(`/api/admin/departments/${deptId}`, payload);
+}
+
+export async function fetchAdminCategoriesApi(): Promise<AdminCategoryItem[]> {
+  const res = await apiClient.get<AdminCategoryItem[]>('/api/admin/categories');
+  return Array.isArray(res) ? res : [];
+}
+
+export async function createAdminCategoryApi(payload: {
+  name: string;
+  slug?: string;
+  department_id?: string | null;
+}): Promise<AdminCategoryItem> {
+  return apiClient.post<AdminCategoryItem>('/api/admin/categories', payload);
+}
+
+export async function updateAdminCategoryApi(
+  catId: string,
+  payload: { name?: string; department_id?: string | null }
+): Promise<AdminCategoryItem> {
+  return apiClient.put<AdminCategoryItem>(`/api/admin/categories/${catId}`, payload);
+}
+
+export async function deleteAdminCategoryApi(catId: string): Promise<void> {
+  await apiClient.delete(`/api/admin/categories/${catId}`);
+}

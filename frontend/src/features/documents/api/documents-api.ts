@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiError } from '@/lib/api-client';
 
 export type DocumentStatus = 'draft' | 'in_review' | 'published' | 'archived';
 
@@ -29,14 +29,32 @@ export interface DocumentVersionSummary {
   is_published: boolean;
 }
 
+export interface CommentAnchorData {
+  quote: string;
+  prefix?: string;
+  suffix?: string;
+  version_number?: number;
+}
+
 export interface DocumentComment {
   id: string;
   body: string;
   author: string;
   is_resolved: boolean;
-  anchor_data?: string | null;
+  version_id?: string | null;
+  version_number?: number | null;
+  anchor_data?: CommentAnchorData | string | null;
   is_anchor_outdated?: boolean;
   created_at: string;
+}
+
+export interface UploadedMediaResponse {
+  id: string;
+  url: string;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  is_image: boolean;
 }
 
 export interface DocumentDetails {
@@ -185,11 +203,49 @@ export async function transitionDocumentApi(
   }>(`/api/documents/${docId}/transition`, payload);
 }
 
-export async function addDocumentCommentApi(docId: string, body: string, anchorData?: string): Promise<DocumentComment> {
+export async function addDocumentCommentApi(
+  docId: string,
+  body: string,
+  anchorData?: CommentAnchorData | string,
+  versionId?: string
+): Promise<DocumentComment> {
   return apiClient.post<DocumentComment>(`/api/documents/${docId}/comments`, {
     body,
-    anchor_data: anchorData,
+    anchor_data: anchorData ?? null,
+    version_id: versionId ?? null,
   });
+}
+
+export async function uploadDocumentMediaApi(
+  docId: string,
+  file: File
+): Promise<UploadedMediaResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`/api/documents/${docId}/media`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    let detail = `Erro HTTP ${response.status}`;
+    try {
+      const json = await response.json();
+      if (typeof json?.detail === 'string') {
+        detail = json.detail;
+      }
+    } catch {
+      // ignora erro de parse
+    }
+    throw new ApiError(response.status, detail);
+  }
+
+  return (await response.json()) as UploadedMediaResponse;
 }
 
 export async function resolveDocumentCommentApi(

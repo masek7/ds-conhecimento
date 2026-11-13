@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ListOrdered,
   ChevronDown,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -37,7 +38,14 @@ export function DocumentReaderPage() {
     historicalSnapshotVersion,
     setHistoricalSnapshotVersion,
     setCustomBreadcrumbs,
+    setPendingCommentAnchor,
+    openCommentsDrawer,
   } = useShell();
+  const [selectionPopover, setSelectionPopover] = React.useState<{
+    quote: string;
+    top: number;
+    left: number;
+  } | null>(null);
 
   // Suporte a rota composta (/documents/:deptSlug/:docSlug) ou simples (/documents/:docId)
   const deptSlug = params.deptSlug;
@@ -361,9 +369,50 @@ export function DocumentReaderPage() {
             {/* 3.3 Corpo do Documento — Sem altura artificial excessiva */}
             <article
               ref={articleRef}
+              onMouseUp={() => {
+                const selection = window.getSelection();
+                const text = selection?.toString().trim() ?? '';
+                if (!selection || text.length < 3 || !articleRef.current) {
+                  setSelectionPopover(null);
+                  return;
+                }
+                if (selection.rangeCount === 0) return;
+                const range = selection.getRangeAt(0);
+                if (!articleRef.current.contains(range.commonAncestorContainer)) {
+                  setSelectionPopover(null);
+                  return;
+                }
+                const rect = range.getBoundingClientRect();
+                setSelectionPopover({
+                  quote: text.slice(0, 280),
+                  top: Math.max(12, rect.top - 42),
+                  left: Math.max(16, rect.left + rect.width / 2 - 75),
+                });
+              }}
               className="ds-prose markdown-body mt-6"
               dangerouslySetInnerHTML={{ __html: contentHtml }}
             />
+
+            {selectionPopover ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingCommentAnchor({
+                    quote: selectionPopover.quote,
+                    version_number:
+                      historicalSnapshotVersion ?? document.current_version?.version_number,
+                  });
+                  setSelectionPopover(null);
+                  window.getSelection()?.removeAllRanges();
+                  openCommentsDrawer();
+                }}
+                style={{ top: selectionPopover.top, left: selectionPopover.left }}
+                className="fixed z-40 inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-ink shadow-lg transition-transform hover:scale-[1.02] hover:bg-surface-secondary"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5 text-brand-primary" />
+                <span>Comentar trecho</span>
+              </button>
+            ) : null}
           </div>
         </main>
 

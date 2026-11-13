@@ -9,8 +9,9 @@ from fastapi import HTTPException, Response
 from app.core.security import hash_password
 from app.models.entities import (
     User, Department, DepartmentMembership, Role,
-    UserRoleAssignment, AuditLog
+    UserRoleAssignment, AuditLog, Category, Document
 )
+from app.modules.importer.service import slugify
 from app.modules.permissions.service import get_user_effective_permissions
 
 
@@ -48,6 +49,30 @@ class AdminUpdateUserRequest(BaseModel):
 
 class AdminUserStatusRequest(BaseModel):
     is_active: bool
+
+
+class AdminDepartmentCreateRequest(BaseModel):
+    name: str
+    slug: Optional[str] = None
+    description: Optional[str] = None
+    is_active: bool = True
+
+
+class AdminDepartmentUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class AdminCategoryCreateRequest(BaseModel):
+    name: str
+    slug: Optional[str] = None
+    department_id: Optional[str] = None
+
+
+class AdminCategoryUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    department_id: Optional[str] = None
 
 
 # ============================================================================
@@ -364,3 +389,222 @@ def generate_audit_csv_export(db: Session) -> Response:
             "Content-Disposition": "attachment; filename=auditoria-ds-conhecimento.csv"
         }
     )
+
+
+# ============================================================================
+# Estrutura Organizacional (Departamentos e Categorias)
+# ============================================================================
+def _format_department(dept: Department, db: Session) -> Dict[str, Any]:
+    doc_count = db.query(Document).filter_by(department_id=dept.id).count()
+    cat_count = db.query(Category).filter_by(department_id=dept.id).count()
+    return {
+        "id": dept.id,
+        "name": dept.name,
+        "slug": dept.slug,
+        "description": dept.description,
+        "is_active": dept.is_active,
+        "document_count": doc_count,
+        "category_count": cat_count,
+    }
+
+
+def list_departments_for_admin(db: Session) -> List[Dict[str, Any]]:
+    depts = db.query(Department).order_by(Department.name.asc()).all()
+    return [_format_department(d, db) for d in depts]
+
+
+def create_department_by_admin(
+    req: AdminDepartmentCreateRequest,
+    current_user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Nome do departamento é obrigatório.")
+
+    slug_val = slugify(req.slug.strip()) if req.slug and req.slug.strip() else slugify(name)
+    if not slug_val:
+        raise HTTPException(status_code=400, detail="Slug do departamento inválido.")
+
+    if db.query(Department).filter_by(slug=slug_val).first():
+        raise HTTPException(status_code=409, detail=f"Já existe um departamento com o slug '{slug_val}'.")
+
+    dept = Department(
+        name=name,
+        slug=slug_val,
+        description=req.description.strip() if req.description else None,
+        is_active=req.is_active,
+    )
+    db.add(dept)
+    db.flush()
+
+    db.add(AuditLog(
+        actor_user_id=current_user.id,
+        action="DEPARTMENT_CREATE",
+        target_type="department",
+        target_id=dept.id,
+        details={"name": dept.name, "slug": dept.slug},
+    ))
+    db.commit()
+    db.refresh(dept)
+    return _format_department(dept, db)
+
+
+def update_department_by_admin(
+    dept_id: str,
+    req: AdminDepartmentUpdateRequest,
+    current_user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    dept = db.query(Department).filter_by(id=dept_id).first()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Departamento não encontrado.")
+
+    if req.name is not None:
+        cleaned = req.name.strip()
+        if not cleaned:
+            raise HTTPException(status_code=400, detail="Nome do departamento não pode ser vazio.")
+        dept.name = cleaned
+    if req.description is not None:
+        dept.description = req.description.strip() or None
+    if req.is_active is not None:
+        dept.is_active = req.is_active
+
+    db.add(AuditLog(
+        actor_user_id=current_user.id,
+        action="DEPARTMENT_UPDATE",
+        target_type="department",
+        target_id=dept.id,
+        details={"name": dept.name, "is_active": dept.is_active},
+    ))
+    db.commit()
+    db.refresh(dept)
+    return _format_department(dept, db)
+
+
+def _format_category(cat: Category, db: Session) -> Dict[str, Any]:
+    doc_count = db.query(Document).filter_by(category_id=cat.id).count()
+    return {
+        "id": cat.id,
+        "name": cat.name,
+        "slug": cat.slug,
+        "department_id": cat.department_id,
+        "department_name": cat.department.name if cat.department else "Global",
+        "department_slug": cat.department.slug if cat.department else None,
+        "document_count": doc_count,
+    }
+
+
+def list_categories_for_admin(db: Session) -> List[Dict[str, Any]]:
+    cats = db.query(Category).order_by(Category.name.asc()).all()
+    return [_format_category(c, db) for c in cats]
+
+
+def create_category_by_admin(
+    req: AdminCategoryCreateRequest,
+    current_user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Nome da categoria é obrigatório.")
+
+    slug_val = slugify(req.slug.strip()) if req.slug and req.slug.strip() else slugify(name)
+    if not slug_val:
+        raise HTTPException(status_code=400, detail="Slug da categoria inválido.")
+
+    dept_id = req.department_id or None
+    if dept_id:
+        dept = db.query(Department).filter_by(id=dept_id).first()
+        if not dept:
+            raise HTTPException(status_code=404, detail="Departamento vinculado não encontrado.")
+
+    existing = db.query(Category).filter_by(department_id=dept_id, slug=slug_val).first()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Já existe uma categoria com o slug '{slug_val}' neste escopo.")
+
+    cat = Category(name=name, slug=slug_val, department_id=dept_id)
+    db.add(cat)
+    db.flush()
+
+    db.add(AuditLog(
+        actor_user_id=current_user.id,
+        action="CATEGORY_CREATE",
+        target_type="category",
+        target_id=cat.id,
+        details={"name": cat.name, "slug": cat.slug, "department_id": dept_id},
+    ))
+    db.commit()
+    db.refresh(cat)
+    return _format_category(cat, db)
+
+
+def update_category_by_admin(
+    cat_id: str,
+    req: AdminCategoryUpdateRequest,
+    current_user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    cat = db.query(Category).filter_by(id=cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Categoria não encontrada.")
+
+    if req.name is not None:
+        cleaned = req.name.strip()
+        if not cleaned:
+            raise HTTPException(status_code=400, detail="Nome da categoria não pode ser vazio.")
+        cat.name = cleaned
+
+    if req.department_id is not None:
+        new_dept_id = req.department_id or None
+        if new_dept_id:
+            if not db.query(Department).filter_by(id=new_dept_id).first():
+                raise HTTPException(status_code=404, detail="Departamento vinculado não encontrado.")
+        conflict = (
+            db.query(Category)
+            .filter(Category.department_id == new_dept_id, Category.slug == cat.slug, Category.id != cat.id)
+            .first()
+        )
+        if conflict:
+            raise HTTPException(status_code=409, detail=f"Já existe uma categoria com o slug '{cat.slug}' no departamento destino.")
+        cat.department_id = new_dept_id
+
+    db.add(AuditLog(
+        actor_user_id=current_user.id,
+        action="CATEGORY_UPDATE",
+        target_type="category",
+        target_id=cat.id,
+        details={"name": cat.name, "department_id": cat.department_id},
+    ))
+    db.commit()
+    db.refresh(cat)
+    return _format_category(cat, db)
+
+
+def delete_category_by_admin(
+    cat_id: str,
+    current_user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    cat = db.query(Category).filter_by(id=cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Categoria não encontrada.")
+
+    linked_docs = db.query(Document).filter_by(category_id=cat.id).count()
+    if linked_docs > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Não é possível excluir a categoria pois existem {linked_docs} documento(s) vinculado(s) a ela.",
+        )
+
+    cat_name = cat.name
+    db.delete(cat)
+    db.add(AuditLog(
+        actor_user_id=current_user.id,
+        action="CATEGORY_DELETE",
+        target_type="category",
+        target_id=cat_id,
+        details={"name": cat_name},
+    ))
+    db.commit()
+    return {"deleted": True, "id": cat_id}

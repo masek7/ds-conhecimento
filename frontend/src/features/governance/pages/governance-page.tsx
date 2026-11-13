@@ -11,6 +11,10 @@ import {
   Search,
   UserPlus,
   Pencil,
+  Building2,
+  FolderTree,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,19 +29,32 @@ import {
   fetchAdminUsersApi,
   updateAdminUserStatusApi,
   fetchAuditLogsApi,
+  fetchAdminDepartmentsApi,
+  fetchAdminCategoriesApi,
+  deleteAdminCategoryApi,
   type AdminUserItem,
+  type AdminDepartmentItem,
+  type AdminCategoryItem,
 } from '@/features/governance/api/governance-api';
 import { AdminUserDialog } from '@/features/governance/components/admin-user-dialog';
+import {
+  AdminDepartmentDialog,
+  AdminCategoryDialog,
+} from '@/features/governance/components/admin-structure-dialogs';
 
 export function GovernancePage() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [activeTab, setActiveTab] = React.useState<'users' | 'audit'>('users');
+  const [activeTab, setActiveTab] = React.useState<'users' | 'structure' | 'audit'>('users');
   const [userSearch, setUserSearch] = React.useState('');
   const [auditFilter, setAuditFilter] = React.useState('');
 
   const [isUserDialogOpen, setIsUserDialogOpen] = React.useState(false);
   const [userToEdit, setUserToEdit] = React.useState<AdminUserItem | null>(null);
+  const [isDeptDialogOpen, setIsDeptDialogOpen] = React.useState(false);
+  const [deptToEdit, setDeptToEdit] = React.useState<AdminDepartmentItem | null>(null);
+  const [isCatDialogOpen, setIsCatDialogOpen] = React.useState(false);
+  const [catToEdit, setCatToEdit] = React.useState<AdminCategoryItem | null>(null);
 
   const handleOpenCreateModal = () => {
     setUserToEdit(null);
@@ -74,6 +91,50 @@ export function GovernancePage() {
   });
 
   const auditLogs = auditData?.logs ?? [];
+
+  const {
+    data: adminDepartments = [],
+    isLoading: isDeptsLoading,
+    refetch: refetchDepts,
+  } = useQuery({
+    queryKey: ['admin', 'departments'],
+    queryFn: fetchAdminDepartmentsApi,
+    enabled: activeTab === 'structure',
+    staleTime: 1000 * 30,
+  });
+
+  const {
+    data: adminCategories = [],
+    isLoading: isCatsLoading,
+    refetch: refetchCats,
+  } = useQuery({
+    queryKey: ['admin', 'categories'],
+    queryFn: fetchAdminCategoriesApi,
+    enabled: activeTab === 'structure',
+    staleTime: 1000 * 30,
+  });
+
+  const handleStructureSaved = async () => {
+    await Promise.all([
+      refetchDepts(),
+      refetchCats(),
+      queryClient.invalidateQueries({ queryKey: ['navigation'] }),
+      queryClient.invalidateQueries({ queryKey: ['departments'] }),
+    ]);
+  };
+
+  const handleDeleteCategory = async (cat: AdminCategoryItem) => {
+    try {
+      await deleteAdminCategoryApi(cat.id);
+      toast.success('Categoria removida', `"${cat.name}" foi excluída.`);
+      await handleStructureSaved();
+    } catch (err) {
+      toast.error(
+        'Não foi possível remover a categoria',
+        getApiErrorMessage(err, 'Verifique se há documentos vinculados.')
+      );
+    }
+  };
 
   const handleToggleUserStatus = async (user: AdminUserItem) => {
     try {
@@ -134,6 +195,18 @@ export function GovernancePage() {
           >
             <Users className="h-3.5 w-3.5" />
             <span>Colaboradores &amp; Papéis</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('structure')}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+              activeTab === 'structure'
+                ? 'bg-surface text-ink shadow-xs'
+                : 'text-ink-secondary hover:text-ink'
+            }`}
+          >
+            <Building2 className="h-3.5 w-3.5" />
+            <span>Departamentos &amp; Categorias</span>
           </button>
           <button
             type="button"
@@ -288,6 +361,135 @@ export function GovernancePage() {
             </div>
           )}
         </div>
+      ) : activeTab === 'structure' ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section className="space-y-3 rounded-xl border border-border-default bg-surface p-4 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-brand-primary" />
+                <h2 className="text-sm font-bold text-ink">Departamentos</h2>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setDeptToEdit(null);
+                  setIsDeptDialogOpen(true);
+                }}
+                className="gap-1.5 bg-brand text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Novo Departamento</span>
+              </Button>
+            </div>
+            {isDeptsLoading ? (
+              <LoadingState title="Carregando departamentos..." />
+            ) : (
+              <div className="divide-y divide-border-subtle">
+                {adminDepartments.map((dept) => (
+                  <div
+                    key={dept.id}
+                    className="flex items-center justify-between gap-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-xs font-semibold text-ink">
+                          {dept.name}
+                        </span>
+                        {!dept.is_active ? (
+                          <span className="rounded bg-surface-tertiary px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                            Inativo
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-[11px] text-ink-muted">
+                        /{dept.slug} · {dept.document_count} manual(is) · {dept.category_count} categoria(s)
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setDeptToEdit(dept);
+                        setIsDeptDialogOpen(true);
+                      }}
+                      className="h-7 px-2 text-xs"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-3 rounded-xl border border-border-default bg-surface p-4 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FolderTree className="h-4 w-4 text-brand-primary" />
+                <h2 className="text-sm font-bold text-ink">Categorias</h2>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setCatToEdit(null);
+                  setIsCatDialogOpen(true);
+                }}
+                className="gap-1.5 bg-brand text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Nova Categoria</span>
+              </Button>
+            </div>
+            {isCatsLoading ? (
+              <LoadingState title="Carregando categorias..." />
+            ) : (
+              <div className="divide-y divide-border-subtle">
+                {adminCategories.map((cat) => (
+                  <div
+                    key={cat.id}
+                    className="flex items-center justify-between gap-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-ink">
+                        {cat.name}
+                      </span>
+                      <p className="text-[11px] text-ink-muted">
+                        {cat.department_name} · /{cat.slug} · {cat.document_count} manual(is)
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setCatToEdit(cat);
+                          setIsCatDialogOpen(true);
+                        }}
+                        className="h-7 px-2 text-xs"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleDeleteCategory(cat)}
+                        className="h-7 px-2 text-xs text-danger hover:text-danger"
+                        aria-label={`Excluir categoria ${cat.name}`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -397,6 +599,21 @@ export function GovernancePage() {
         onClose={() => setIsUserDialogOpen(false)}
         userToEdit={userToEdit}
         onSuccess={() => void refetchUsers()}
+      />
+
+      <AdminDepartmentDialog
+        open={isDeptDialogOpen}
+        department={deptToEdit}
+        onClose={() => setIsDeptDialogOpen(false)}
+        onSaved={handleStructureSaved}
+      />
+
+      <AdminCategoryDialog
+        open={isCatDialogOpen}
+        category={catToEdit}
+        departments={adminDepartments}
+        onClose={() => setIsCatDialogOpen(false)}
+        onSaved={handleStructureSaved}
       />
     </div>
   );
