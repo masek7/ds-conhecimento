@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { Eye, EyeOff, Lock, User, AlertCircle, ShieldCheck, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Lock, User, AlertCircle, ShieldCheck, Loader2, Sun, Moon } from 'lucide-react';
 import { useAuth } from '@/features/auth/context/auth-context';
+import { useTheme } from '@/features/theme/context/theme-context';
 import { ApiError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,6 +42,7 @@ const DEMO_HOMOLOGATION_PROFILES = [
 
 export function LoginPage() {
   const { status, login, sessionExpiredMessage, clearSessionExpiredMessage } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state as LocationState | null) ?? null;
@@ -99,10 +101,22 @@ export function LoginPage() {
   const activeAlertMessage = errorMessage || sessionExpiredMessage;
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-surface-secondary px-4 py-8 sm:px-6 lg:px-8">
+    <div className="relative flex min-h-screen flex-col justify-between bg-surface-secondary px-4 py-8 sm:px-6 lg:px-8">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
+          title={isDark ? 'Alternar para modo claro' : 'Alternar para modo escuro'}
+          data-testid="login-theme-toggle"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-default bg-surface text-ink-secondary shadow-xs transition-colors hover:bg-surface-tertiary hover:text-ink"
+        >
+          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+      </div>
       <div className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center">
         {/* Card Institucional de Autenticação */}
-        <div className="rounded-2xl border border-border-default bg-white p-6 shadow-sm sm:p-8">
+        <div className="rounded-2xl border border-border-default bg-surface p-6 shadow-sm sm:p-8">
           {/* Identidade Visual Oficial DS Conhecimento */}
           <div className="flex flex-col items-center text-center">
             <div className="flex items-center gap-3">

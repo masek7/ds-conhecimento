@@ -206,10 +206,10 @@ export function DocumentReaderPage() {
       {historicalSnapshotVersion !== null ? (
         <div
           role={isHistoricalError ? 'alert' : 'status'}
-          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 shadow-xs"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-warning-bg p-4 text-xs text-warning shadow-xs dark:border-amber-500/40"
         >
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
             {isHistoricalLoading ? (
               <span>
                 Carregando snapshot histórico da <strong>Versão v{historicalSnapshotVersion}</strong>...
@@ -232,7 +232,7 @@ export function DocumentReaderPage() {
               <button
                 type="button"
                 onClick={() => void refetchHistorical()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-amber-400 bg-white px-2.5 py-1 font-semibold text-amber-900 shadow-2xs hover:bg-amber-100"
+                className="inline-flex items-center gap-1.5 rounded-md border border-amber-400 bg-surface px-2.5 py-1 font-semibold text-warning shadow-2xs hover:bg-surface-secondary dark:border-amber-500/50"
               >
                 Tentar novamente
               </button>
@@ -240,7 +240,7 @@ export function DocumentReaderPage() {
             <button
               type="button"
               onClick={() => setHistoricalSnapshotVersion(null)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 shadow-2xs hover:bg-amber-100"
+              className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-surface px-2.5 py-1 font-semibold text-warning shadow-2xs hover:bg-surface-secondary dark:border-amber-500/50"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Retornar à Versão Atual (v{currentVersionNum})</span>
@@ -253,7 +253,7 @@ export function DocumentReaderPage() {
       <div className={hasHeadings ? 'grid grid-cols-1 gap-8 lg:grid-cols-12' : 'mx-auto max-w-4xl'}>
         {/* Coluna Principal: Artigo Documental Normativo */}
         <main className={hasHeadings ? 'lg:col-span-9' : 'w-full'}>
-          <div className="rounded-2xl border border-border-default bg-white p-6 shadow-xs sm:p-8">
+          <div className="rounded-2xl border border-border-default bg-surface p-6 shadow-xs sm:p-8">
             {/* 3.2 Cabeçalho do Documento — Hierarquia Rigorosa com Espaçamentos Refinados */}
             <header data-testid="document-header" className="border-b border-border-subtle pb-5">
               {/* 1 e 2: Status de Publicação + Versão e Data da Última Atualização */}
@@ -341,7 +341,7 @@ export function DocumentReaderPage() {
                       key={h.id}
                       href={`#${h.id}`}
                       onClick={(e) => handleScrollToHeading(e, h.id)}
-                      className={`block rounded py-1 px-2 text-ink-secondary hover:bg-white hover:text-ink ${
+                      className={`block rounded py-1 px-2 text-ink-secondary hover:bg-surface hover:text-ink ${
                         h.level === 3 ? 'pl-4 text-[11px]' : 'font-medium'
                       }`}
                     >
@@ -364,7 +364,7 @@ export function DocumentReaderPage() {
         {/* 3.4 Coluna Direita: Sumário Lateral Exclusivo (Apenas quando houver subseções) */}
         {hasHeadings ? (
           <aside aria-label="Sumário do documento" className="hidden lg:block lg:col-span-3">
-            <div className="sticky top-20 rounded-2xl border border-border-default bg-white p-4 shadow-xs">
+            <div className="sticky top-20 rounded-2xl border border-border-default bg-surface p-4 shadow-xs">
               <div className="flex items-center gap-2 border-b border-border-subtle pb-3 text-xs font-bold uppercase tracking-wider text-ink">
                 <ListOrdered className="h-4 w-4 text-ink-secondary" />
                 <span>Neste Procedimento</span>

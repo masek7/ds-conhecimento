@@ -151,7 +151,7 @@ export function CatalogPage({
                 className={cn(
                   'rounded px-2 py-0.5 font-medium transition-colors',
                   previewState === mode
-                    ? 'bg-white font-semibold text-ink shadow-2xs'
+                    ? 'bg-surface font-semibold text-ink shadow-2xs'
                     : 'text-ink-secondary hover:text-ink'
                 )}
               >
@@ -205,8 +205,8 @@ export function CatalogPage({
                   className={cn(
                     'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                     statusFilter === st.id
-                      ? 'bg-brand text-white shadow-xs'
-                      : 'border border-border-default bg-white text-ink-secondary hover:bg-surface-secondary hover:text-ink'
+                      ? 'bg-brand text-brand-fg shadow-xs'
+                      : 'border border-border-default bg-surface text-ink-secondary hover:bg-surface-secondary hover:text-ink'
                   )}
                 >
                   {st.label}
@@ -269,7 +269,7 @@ export function CatalogPage({
             /* Visão Linear (Tabela Compacta com Metadados) */
             <div
               data-testid="catalog-layout-linear"
-              className="overflow-hidden rounded-xl border border-border-default bg-white shadow-xs"
+              className="overflow-hidden rounded-xl border border-border-default bg-surface shadow-xs"
             >
               <div className="grid grid-cols-12 border-b border-border-default bg-surface-secondary px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
                 <div className="col-span-6 sm:col-span-6">Procedimento / Manual</div>
@@ -335,7 +335,7 @@ export function CatalogPage({
                   <Link
                     key={doc.id}
                     to={docRoute}
-                    className="group flex flex-col justify-between rounded-xl border border-border-default bg-white p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
+                    className="group flex flex-col justify-between rounded-xl border border-border-default bg-surface p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">

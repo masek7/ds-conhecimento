@@ -10,11 +10,16 @@ import {
   Download,
   Pencil,
   Loader2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { Breadcrumbs } from './breadcrumbs';
 import { useShell } from '@/features/shell/context/shell-context';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { exportDocumentPdfApi } from '@/features/documents/api/documents-api';
+import { useTheme } from '@/features/theme/context/theme-context';
+import { useToast } from '@/components/ui/toast';
+import { getApiErrorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
 export function TopBar() {
@@ -37,6 +42,8 @@ export function TopBar() {
   } = useShell();
 
   const { canCreateDocument } = usePermissions();
+  const { isDark, toggleTheme } = useTheme();
+  const toast = useToast();
   const [isExportingPdf, setIsExportingPdf] = React.useState(false);
 
   const isDocumentRoute = location.pathname.startsWith('/documents/');
@@ -72,14 +79,19 @@ export function TopBar() {
       window.URL.revokeObjectURL(downloadUrl);
     } catch (err) {
       console.error(err);
-      alert('Falha ao exportar PDF oficial.');
+      toast.error(
+        'Falha ao exportar PDF oficial',
+        getApiErrorMessage(err, 'Não foi possível gerar o PDF deste documento.')
+      );
     } finally {
       setIsExportingPdf(false);
     }
   };
 
+  const canPublishActiveDoc = !activeDocument || activeDocument.can_publish;
+
   return (
-    <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border-default bg-white px-4 lg:px-6">
+    <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-border-default bg-surface px-4 lg:px-6">
       {/* Lado Esquerdo: Alternadores de Sidebar (Mobile + Notebook/Desktop) e Breadcrumbs */}
       <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
         {/* Botão Hamburger para Mobile / Tablet (< 1024px) */}
@@ -87,7 +99,7 @@ export function TopBar() {
           type="button"
           aria-label="Abrir menu lateral"
           onClick={toggleMobileDrawer}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-default bg-white text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink lg:hidden"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-default bg-surface text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink lg:hidden"
         >
           <Menu className="h-4 w-4" />
         </button>
@@ -127,17 +139,19 @@ export function TopBar() {
             <button
               type="button"
               onClick={triggerEditorSaveDraft}
-              className="inline-flex h-7 items-center justify-center rounded-[5px] border border-border-strong bg-white px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
+              className="inline-flex h-7 items-center justify-center rounded-[5px] border border-border-strong bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
             >
               Salvar Rascunho
             </button>
-            <button
-              type="button"
-              onClick={triggerEditorPublish}
-              className="inline-flex h-7 items-center justify-center rounded-[5px] bg-brand px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-hover"
-            >
-              Publicar Versão
-            </button>
+            {canPublishActiveDoc ? (
+              <button
+                type="button"
+                onClick={triggerEditorPublish}
+                className="inline-flex h-7 items-center justify-center rounded-[5px] bg-brand px-3 text-xs font-semibold text-brand-fg transition-colors hover:bg-brand-hover"
+              >
+                Publicar Versão
+              </button>
+            ) : null}
           </>
         ) : isReaderRoute ? (
           <>
@@ -181,7 +195,7 @@ export function TopBar() {
               <Link
                 to={editorPath}
                 title="Editar este procedimento no editor normativo"
-                className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-border-strong bg-white px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
+                className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-border-strong bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
               >
                 <Pencil className="h-3.5 w-3.5" />
                 <span>Editar Documento</span>
@@ -203,7 +217,7 @@ export function TopBar() {
                 className={cn(
                   'rounded-[4px] px-2.5 py-0.5 text-xs transition-all',
                   catalogLayout === 'slite'
-                    ? 'bg-white font-semibold text-ink shadow-xs'
+                    ? 'bg-surface font-semibold text-ink shadow-xs'
                     : 'font-medium text-ink-secondary hover:text-ink'
                 )}
               >
@@ -216,7 +230,7 @@ export function TopBar() {
                 className={cn(
                   'rounded-[4px] px-2.5 py-0.5 text-xs transition-all',
                   catalogLayout === 'linear'
-                    ? 'bg-white font-semibold text-ink shadow-xs'
+                    ? 'bg-surface font-semibold text-ink shadow-xs'
                     : 'font-medium text-ink-secondary hover:text-ink'
                 )}
               >
@@ -240,7 +254,7 @@ export function TopBar() {
                   type="button"
                   onClick={openNewDoc}
                   title="Criar novo procedimento normativo"
-                  className="inline-flex h-7 items-center gap-1.5 rounded-[5px] bg-brand px-2.5 text-xs font-semibold text-white transition-colors hover:bg-brand-hover"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[5px] bg-brand px-2.5 text-xs font-semibold text-brand-fg transition-colors hover:bg-brand-hover"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Novo Manual</span>
@@ -249,6 +263,17 @@ export function TopBar() {
             ) : null}
           </>
         )}
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
+          title={isDark ? 'Alternar para modo claro' : 'Alternar para modo escuro'}
+          data-testid="theme-toggle-button"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border border-border-default bg-surface text-ink-secondary transition-colors hover:bg-surface-secondary hover:text-ink"
+        >
+          {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+        </button>
       </div>
     </header>
   );

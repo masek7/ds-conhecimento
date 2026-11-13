@@ -91,7 +91,7 @@ export function CommentsDrawer() {
         if (e.target === e.currentTarget) closeCommentsDrawer();
       }}
     >
-      <div className="flex h-full w-full max-w-md flex-col border-l border-border-default bg-white shadow-2xl animate-in slide-in-from-right duration-200">
+      <div className="flex h-full w-full max-w-md flex-col border-l border-border-default bg-surface-elevated shadow-2xl animate-in slide-in-from-right duration-200">
         {/* Cabeçalho */}
         <div className="flex items-center justify-between border-b border-border-default px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -143,19 +143,19 @@ export function CommentsDrawer() {
                   'rounded-xl border p-3.5 transition-colors',
                   comm.is_resolved
                     ? 'border-border-default bg-surface-secondary/50 text-ink-muted'
-                    : 'border-border-default bg-white shadow-2xs'
+                    : 'border-border-default bg-surface shadow-2xs'
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-ink">{comm.author}</span>
                     {comm.is_resolved ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                        <CheckCircle2 className="h-2.5 w-2.5 text-slate-500" />
+                      <span className="inline-flex items-center gap-1 rounded bg-surface-tertiary px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
+                        <CheckCircle2 className="h-2.5 w-2.5 text-ink-muted" />
                         Resolvido
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-amber-700">
+                      <span className="inline-flex items-center gap-1 text-[10px] text-warning">
                         <Clock className="h-2.5 w-2.5" />
                         Em aberto
                       </span>
@@ -199,7 +199,7 @@ export function CommentsDrawer() {
             value={newCommentBody}
             onChange={(e) => setNewCommentBody(e.target.value)}
             placeholder="Escreva sua observação ou sugestão de melhoria..."
-            className="w-full rounded-lg border border-border-default bg-white p-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
+            className="w-full rounded-lg border border-border-default bg-surface p-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
           />
           <div className="mt-2.5 flex justify-end">
             <Button

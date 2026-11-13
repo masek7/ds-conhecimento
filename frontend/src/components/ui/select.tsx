@@ -109,7 +109,7 @@ export function Select({
       {open ? (
         <ul
           role="listbox"
-          className="ds-scrollbar absolute left-0 z-50 mt-1.5 max-h-60 min-w-full w-max max-w-[calc(100vw-2rem)] overflow-auto rounded-lg border border-border-default bg-white p-1.5 shadow-lg"
+          className="ds-scrollbar absolute left-0 z-50 mt-1.5 max-h-60 min-w-full w-max max-w-[calc(100vw-2rem)] overflow-auto rounded-lg border border-border-default bg-surface-elevated p-1.5 shadow-lg"
         >
           {options.map((option) => {
             const isSelected = option.value === value;

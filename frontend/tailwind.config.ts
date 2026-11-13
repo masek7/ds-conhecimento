@@ -5,6 +5,7 @@ import type { Config } from 'tailwindcss';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const config: Config = {
+  darkMode: 'class',
   content: [
     path.join(__dirname, 'index.html'),
     path.join(__dirname, 'src/**/*.{ts,tsx}'),
@@ -20,6 +21,7 @@ const config: Config = {
         brand: {
           DEFAULT: 'var(--accent-primary)',
           hover: 'var(--accent-primary-hover)',
+          fg: 'var(--accent-fg)',
         },
         ink: {
           DEFAULT: 'var(--text-primary)',
@@ -28,6 +30,7 @@ const config: Config = {
         },
         surface: {
           DEFAULT: 'var(--bg-surface)',
+          elevated: 'var(--bg-elevated)',
           secondary: 'var(--bg-app)',
           tertiary: 'var(--bg-subtle)',
         },
@@ -53,6 +56,7 @@ const config: Config = {
         danger: {
           DEFAULT: 'var(--danger)',
           bg: 'var(--danger-bg)',
+          border: 'var(--danger-border)',
         },
       },
       borderRadius: {

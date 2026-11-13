@@ -41,7 +41,7 @@ export function VersionsDrawer() {
         if (e.target === e.currentTarget) closeVersionsDrawer();
       }}
     >
-      <div className="flex h-full w-full max-w-md flex-col border-l border-border-default bg-white shadow-2xl animate-in slide-in-from-right duration-200">
+      <div className="flex h-full w-full max-w-md flex-col border-l border-border-default bg-surface-elevated shadow-2xl animate-in slide-in-from-right duration-200">
         {/* Cabeçalho */}
         <div className="flex items-center justify-between border-b border-border-default px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -68,7 +68,7 @@ export function VersionsDrawer() {
 
         {/* Banner de Snapshot Ativo */}
         {historicalSnapshotVersion !== null ? (
-          <div className="flex items-center justify-between border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+          <div className="flex items-center justify-between border-b border-amber-200 bg-warning-bg px-4 py-2 text-xs text-warning dark:border-amber-500/30">
             <span>Visualizando snapshot histórico v{historicalSnapshotVersion}</span>
             <button
               type="button"
@@ -76,7 +76,7 @@ export function VersionsDrawer() {
                 setHistoricalSnapshotVersion(null);
                 closeVersionsDrawer();
               }}
-              className="inline-flex items-center gap-1 font-semibold text-amber-900 hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-warning hover:underline"
             >
               <ArrowLeft className="h-3 w-3" />
               <span>Voltar à versão atual</span>
@@ -101,10 +101,10 @@ export function VersionsDrawer() {
                   className={cn(
                     'rounded-xl border p-4 transition-all',
                     isViewingThis
-                      ? 'border-amber-400 bg-amber-50/60 ring-1 ring-amber-300'
+                      ? 'border-amber-400 bg-warning-bg ring-1 ring-amber-400/50 dark:border-amber-500/60'
                       : ver.is_published
-                        ? 'border-emerald-200 bg-emerald-50/30'
-                        : 'border-border-default bg-white'
+                        ? 'border-emerald-200 bg-success-bg dark:border-emerald-500/30'
+                        : 'border-border-default bg-surface'
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -113,7 +113,7 @@ export function VersionsDrawer() {
                         Versão v{ver.version_number}
                       </span>
                       {ver.is_published ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        <span className="inline-flex items-center gap-1 rounded bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
                           <CheckCircle className="h-2.5 w-2.5" />
                           Publicada Ativa
                         </span>

@@ -137,7 +137,7 @@ export function Sidebar() {
   const sidebarContent = (
     <div className="flex h-full w-[260px] flex-col bg-surface-secondary text-ink select-none">
       {/* 1. Cabeçalho Institucional da Marca DS Conhecimento */}
-      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border-default bg-white px-4">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border-default bg-surface px-4">
         <Link
           to="/"
           title="Ir para o Acervo Corporativo"
@@ -180,7 +180,7 @@ export function Sidebar() {
           className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-tertiary"
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border-default bg-white text-[11px] font-bold text-ink">
+            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border-default bg-surface text-[11px] font-bold text-ink">
               {initials}
             </div>
             <div className="flex min-w-0 flex-col">
@@ -205,7 +205,7 @@ export function Sidebar() {
           <div
             role="menu"
             aria-label="Opções da sessão corporativa"
-            className="absolute top-full right-3 left-3 z-40 mt-1 rounded-xl border border-border-default bg-white p-2 shadow-lg"
+            className="absolute top-full right-3 left-3 z-40 mt-1 rounded-xl border border-border-default bg-surface-elevated p-2 shadow-lg"
           >
             <div className="border-b border-border-subtle px-2.5 py-2">
               <div className="truncate text-xs font-bold text-ink">
@@ -301,7 +301,7 @@ export function Sidebar() {
             readOnly
             aria-label="Buscar manuais (Ctrl+K)"
             placeholder="Buscar manuais... (Ctrl+K)"
-            className="h-7 w-full cursor-pointer rounded-[5px] border border-border-default bg-white pr-2 pl-7 text-xs text-ink placeholder:text-ink-muted group-hover:border-brand focus:border-brand focus:outline-none"
+            className="h-7 w-full cursor-pointer rounded-[5px] border border-border-default bg-surface pr-2 pl-7 text-xs text-ink placeholder:text-ink-muted group-hover:border-brand focus:border-brand focus:outline-none"
           />
         </div>
 
@@ -309,7 +309,7 @@ export function Sidebar() {
           <button
             type="button"
             onClick={openNewDoc}
-            className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-border-strong bg-white text-xs font-semibold text-ink transition-colors hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+            className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface text-xs font-semibold text-ink transition-colors hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Novo Procedimento</span>
@@ -339,7 +339,7 @@ export function Sidebar() {
                   <BookOpen className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
                   <span className="truncate">Todos os Manuais</span>
                 </span>
-                <span className="rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
+                <span className="rounded-full bg-surface-tertiary px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
                   {totalDocumentsCount}
                 </span>
               </Link>
@@ -370,8 +370,8 @@ export function Sidebar() {
       </div>
 
       {/* 5. Rodapé Institucional & Status de Conectividade com o FastAPI */}
-      <div className="border-t border-border-default bg-surface-secondary px-4 py-3">
-        <div className="flex items-center justify-between">
+      <div className="flex h-[52px] shrink-0 items-center border-t border-border-default bg-surface-secondary px-4">
+        <div className="flex w-full items-center justify-between">
           <div>
             <div className="text-xs font-bold text-ink">DS Conhecimento</div>
           </div>
@@ -383,7 +383,7 @@ export function Sidebar() {
                   ? 'Sem conexão com o backend FastAPI'
                   : 'Verificando conexão...'
             }
-            className="flex items-center gap-1.5 rounded-full border border-border-default bg-white px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
+            className="flex items-center gap-1.5 rounded-full border border-border-default bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
           >
             <span
               className={cn(

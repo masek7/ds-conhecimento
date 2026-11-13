@@ -136,7 +136,7 @@ export function ImportDocxDialog() {
         if (e.target === e.currentTarget) closeImportDocx();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-tertiary text-ink">
@@ -185,7 +185,7 @@ export function ImportDocxDialog() {
               <p className="mt-1 text-[11px] text-ink-secondary">
                 Suporte a tabelas, imagens, listas, títulos e formatação normativa (máx. 50 MB)
               </p>
-              <label className="mt-4 inline-flex cursor-pointer items-center justify-center rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-hover">
+              <label className="mt-4 inline-flex cursor-pointer items-center justify-center rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-brand-fg transition-colors hover:bg-brand-hover">
                 <span>{isUploading ? 'Processando Documento...' : 'Selecionar Arquivo DOCX'}</span>
                 <input
                   type="file"
@@ -202,9 +202,9 @@ export function ImportDocxDialog() {
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-950">
+              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-success-bg p-3 text-xs text-ink dark:border-emerald-500/30">
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                  <CheckCircle2 className="h-4 w-4 text-success" />
                   <span>
                     Arquivo <strong>{selectedFile?.name}</strong> processado ({uploadResult.extracted_images?.length ?? 0} imagens extraídas).
                   </span>
@@ -216,7 +216,7 @@ export function ImportDocxDialog() {
                     setSelectedFile(null);
                     setErrorMsg(null);
                   }}
-                  className="font-semibold text-emerald-800 hover:underline"
+                  className="font-semibold text-success hover:underline"
                 >
                   Trocar Arquivo
                 </button>

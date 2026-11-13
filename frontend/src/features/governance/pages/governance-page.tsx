@@ -19,6 +19,8 @@ import {
   LoadingState,
   ErrorState,
 } from '@/components/layout/state-views';
+import { useToast } from '@/components/ui/toast';
+import { getApiErrorMessage } from '@/lib/api-client';
 import {
   fetchAdminUsersApi,
   updateAdminUserStatusApi,
@@ -29,6 +31,7 @@ import { AdminUserDialog } from '@/features/governance/components/admin-user-dia
 
 export function GovernancePage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [activeTab, setActiveTab] = React.useState<'users' | 'audit'>('users');
   const [userSearch, setUserSearch] = React.useState('');
   const [auditFilter, setAuditFilter] = React.useState('');
@@ -76,9 +79,16 @@ export function GovernancePage() {
     try {
       await updateAdminUserStatusApi(user.id, !user.is_active);
       await queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+      toast.success(
+        user.is_active ? 'Colaborador desativado' : 'Colaborador reativado',
+        `Status de ${user.display_name} atualizado com sucesso.`
+      );
     } catch (err) {
       console.error(err);
-      alert('Falha ao alterar status do colaborador.');
+      toast.error(
+        'Falha ao alterar status do colaborador',
+        getApiErrorMessage(err, 'Não foi possível atualizar o status do colaborador.')
+      );
     }
   };
 
@@ -118,7 +128,7 @@ export function GovernancePage() {
             onClick={() => setActiveTab('users')}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
               activeTab === 'users'
-                ? 'bg-white text-ink shadow-xs'
+                ? 'bg-surface text-ink shadow-xs'
                 : 'text-ink-secondary hover:text-ink'
             }`}
           >
@@ -130,7 +140,7 @@ export function GovernancePage() {
             onClick={() => setActiveTab('audit')}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
               activeTab === 'audit'
-                ? 'bg-white text-ink shadow-xs'
+                ? 'bg-surface text-ink shadow-xs'
                 : 'text-ink-secondary hover:text-ink'
             }`}
           >
@@ -168,7 +178,7 @@ export function GovernancePage() {
                 type="button"
                 size="sm"
                 onClick={handleOpenCreateModal}
-                className="gap-1.5 bg-brand text-xs font-semibold text-white hover:bg-brand-hover shadow-xs"
+                className="gap-1.5 bg-brand text-xs font-semibold text-brand-fg hover:bg-brand-hover shadow-xs"
               >
                 <UserPlus className="h-3.5 w-3.5" />
                 <span>Novo Colaborador</span>
@@ -185,7 +195,7 @@ export function GovernancePage() {
               onRetry={() => void refetchUsers()}
             />
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-border-default bg-white shadow-xs">
+            <div className="overflow-hidden rounded-2xl border border-border-default bg-surface shadow-xs">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-border-default bg-surface-secondary text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
                   <tr>
@@ -261,7 +271,7 @@ export function GovernancePage() {
                               className={`h-6 px-2 text-[11px] font-medium ${
                                 u.is_active
                                   ? 'text-danger hover:bg-danger-bg'
-                                  : 'text-emerald-700 hover:bg-emerald-50'
+                                  : 'text-success hover:bg-success-bg'
                               }`}
                             >
                               {u.is_active ? 'Desativar' : 'Reativar'}
@@ -302,7 +312,7 @@ export function GovernancePage() {
               <a
                 href="/api/admin/audit/export/csv"
                 download="trilha-auditoria-ds.csv"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-default bg-white px-3 text-xs font-semibold text-ink hover:bg-surface-secondary"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-semibold text-ink hover:bg-surface-secondary"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Exportar CSV Oficial</span>
@@ -329,7 +339,7 @@ export function GovernancePage() {
               onRetry={() => void refetchAudit()}
             />
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-border-default bg-white shadow-xs">
+            <div className="overflow-hidden rounded-2xl border border-border-default bg-surface shadow-xs">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-border-default bg-surface-secondary text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
                   <tr>

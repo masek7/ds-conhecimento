@@ -21,10 +21,10 @@ export function BrandSymbol({ size = 32, className, ...props }: BrandSymbolProps
       className={cn('shrink-0', className)}
       {...props}
     >
-      <rect x="48" y="48" width="44" height="160" rx="10" fill="#0F172A" />
-      <rect x="106" y="106" width="44" height="102" rx="10" fill="#0F172A" />
-      <rect x="164" y="150" width="44" height="58" rx="10" fill="#0F172A" />
-      <rect x="164" y="48" width="44" height="44" rx="10" fill="#334155" />
+      <rect x="48" y="48" width="44" height="160" rx="10" style={{ fill: 'var(--text-primary)' }} />
+      <rect x="106" y="106" width="44" height="102" rx="10" style={{ fill: 'var(--text-primary)' }} />
+      <rect x="164" y="150" width="44" height="58" rx="10" style={{ fill: 'var(--text-primary)' }} />
+      <rect x="164" y="48" width="44" height="44" rx="10" style={{ fill: 'var(--text-secondary)' }} />
     </svg>
   );
 }

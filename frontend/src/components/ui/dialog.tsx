@@ -43,7 +43,7 @@ export function Dialog({
     >
       <div
         className={cn(
-          'flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border-default bg-white shadow-xl',
+          'flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border-default bg-surface-elevated shadow-xl',
           className
         )}
       >

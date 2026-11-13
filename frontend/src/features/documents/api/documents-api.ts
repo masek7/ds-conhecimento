@@ -93,13 +93,14 @@ export interface CreateDocumentPayload {
 }
 
 export interface SaveDraftPayload {
+  title?: string;
   content_markdown: string;
   change_summary?: string;
+  expected_version?: number;
 }
 
 export interface TransitionPayload {
-  action: 'submit_review' | 'request_changes' | 'publish' | 'archive';
-  change_summary?: string;
+  target_status: DocumentStatus;
 }
 
 export async function fetchDocumentsApi(
@@ -156,20 +157,32 @@ export async function createDocumentApi(payload: CreateDocumentPayload): Promise
   return apiClient.post<{ id: string; slug: string; dept_slug: string }>('/api/documents', payload);
 }
 
-export async function saveDocumentDraftApi(docId: string, payload: SaveDraftPayload): Promise<DocumentDetails> {
-  return apiClient.put<DocumentDetails>(`/api/documents/${docId}/draft`, payload);
+export async function saveDocumentDraftApi(
+  docId: string,
+  payload: SaveDraftPayload
+): Promise<{
+  message: string;
+  version_number: number;
+  status: DocumentStatus;
+}> {
+  return apiClient.put<{
+    message: string;
+    version_number: number;
+    status: DocumentStatus;
+  }>(`/api/documents/${docId}/save-draft`, payload);
 }
 
-export async function transitionDocumentApi(docId: string, payload: TransitionPayload): Promise<{
+export async function transitionDocumentApi(
+  docId: string,
+  payload: TransitionPayload
+): Promise<{
   message: string;
   status: DocumentStatus;
-  version_number?: number;
 }> {
   return apiClient.post<{
     message: string;
     status: DocumentStatus;
-    version_number?: number;
-  }>(`/api/documents/${docId}/transitions`, payload);
+  }>(`/api/documents/${docId}/transition`, payload);
 }
 
 export async function addDocumentCommentApi(docId: string, body: string, anchorData?: string): Promise<DocumentComment> {
@@ -179,8 +192,13 @@ export async function addDocumentCommentApi(docId: string, body: string, anchorD
   });
 }
 
-export async function resolveDocumentCommentApi(docId: string, commentId: string): Promise<{ message: string }> {
-  return apiClient.post<{ message: string }>(`/api/documents/${docId}/comments/${commentId}/resolve`);
+export async function resolveDocumentCommentApi(
+  _docId: string,
+  commentId: string
+): Promise<{ message: string; is_resolved?: boolean }> {
+  return apiClient.post<{ message: string; is_resolved?: boolean }>(
+    `/api/comments/${commentId}/resolve`
+  );
 }
 
 export function useDocumentsQuery(params?: {

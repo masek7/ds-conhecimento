@@ -375,7 +375,7 @@ export function CascadeTree() {
         <div
           role="alert"
           data-testid="navigation-tree-error"
-          className="mx-1 my-1.5 rounded-md border border-border-default bg-white px-3 py-2.5 text-xs"
+          className="mx-1 my-1.5 rounded-md border border-border-default bg-surface px-3 py-2.5 text-xs"
         >
           <div className="flex items-start gap-2 text-ink-secondary">
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" />
@@ -580,7 +580,7 @@ export function CascadeTree() {
                                       className={cn(
                                         'flex items-center justify-between rounded-[4px] px-2 py-1 text-[11.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
                                         isDocActive
-                                          ? 'bg-brand text-white font-semibold shadow-2xs'
+                                          ? 'bg-brand text-brand-fg font-semibold shadow-2xs'
                                           : 'text-ink-secondary hover:bg-surface-tertiary/60 hover:text-ink'
                                       )}
                                     >
@@ -608,8 +608,8 @@ export function CascadeTree() {
                                         className={cn(
                                           'ml-1 shrink-0 rounded px-1 font-mono text-[9.5px]',
                                           isDocActive
-                                            ? 'bg-white/20 text-white'
-                                            : 'bg-slate-900/5 text-ink-muted'
+                                            ? 'bg-white/20 text-brand-fg dark:bg-slate-900/15'
+                                            : 'bg-surface-tertiary text-ink-muted'
                                         )}
                                       >
                                         {doc.version}

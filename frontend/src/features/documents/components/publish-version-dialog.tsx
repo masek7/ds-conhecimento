@@ -45,8 +45,7 @@ export function PublishVersionDialog() {
 
     try {
       await transitionDocumentApi(activeDocument.id, {
-        action: 'publish',
-        change_summary: summary.trim() || 'Publicação de nova versão oficial',
+        target_status: 'published',
       });
 
       await queryClient.invalidateQueries({ queryKey: ['navigation', 'tree'] });
@@ -73,7 +72,7 @@ export function PublishVersionDialog() {
         if (e.target === e.currentTarget) closePublishDialog();
       }}
     >
-      <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
@@ -101,12 +100,12 @@ export function PublishVersionDialog() {
             </div>
           ) : null}
 
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-xs text-emerald-950">
-            <div className="flex items-center gap-1.5 font-semibold">
-              <ShieldCheck className="h-4 w-4 text-emerald-700" />
+          <div className="rounded-xl border border-emerald-200 bg-success-bg p-3 text-xs text-ink dark:border-emerald-500/30">
+            <div className="flex items-center gap-1.5 font-semibold text-success">
+              <ShieldCheck className="h-4 w-4" />
               <span>Homologação Normativa</span>
             </div>
-            <p className="mt-1 text-[11px] text-emerald-800 leading-relaxed">
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-secondary">
               Esta ação incrementará o número da versão pública e tornará o conteúdo
               imediatamente visível a todos os colaboradores com permissão de leitura.
             </p>
@@ -122,7 +121,7 @@ export function PublishVersionDialog() {
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="Ex: Atualização das regras de prazo de reembolso e adequação da tabela de alçadas..."
-              className="w-full rounded-lg border border-border-default bg-white p-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
+              className="w-full rounded-lg border border-border-default bg-surface p-2.5 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
             />
           </div>
 

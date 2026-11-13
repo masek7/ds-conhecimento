@@ -215,11 +215,11 @@ export function AdminUserDialog({
         if (e.target === e.currentTarget && !isSubmitting) onClose();
       }}
     >
-      <div className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh]">
+      <div className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh]">
         {/* Cabeçalho */}
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-fg">
               {isEditing ? <UserCog className="h-5 w-5" /> : <UserPlus className="h-5 w-5" />}
             </div>
             <div>
@@ -379,7 +379,7 @@ export function AdminUserDialog({
             <label className="block text-xs font-semibold text-ink mb-1.5">
               Departamentos Vinculados
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-border-default bg-white p-3 shadow-2xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-border-default bg-surface p-3 shadow-2xs">
               {availableDepartments.map((deptName) => {
                 const checked = selectedDepts.includes(deptName);
                 return (
@@ -439,7 +439,7 @@ export function AdminUserDialog({
               type="submit"
               size="sm"
               disabled={isSubmitting}
-              className="gap-1.5 bg-brand text-xs font-semibold text-white hover:bg-brand-hover shadow-xs"
+              className="gap-1.5 bg-brand text-xs font-semibold text-brand-fg hover:bg-brand-hover shadow-xs"
             >
               {isSubmitting ? (
                 <>

@@ -43,14 +43,14 @@ export function Checkbox({
         'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-all select-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25',
         checked
-          ? 'border-brand bg-brand text-white shadow-2xs'
-          : 'border-border-strong bg-white hover:border-brand',
+          ? 'border-brand bg-brand text-brand-fg shadow-2xs'
+          : 'border-border-strong bg-surface hover:border-brand',
         disabled && 'cursor-not-allowed opacity-50 bg-surface-secondary',
         className
       )}
     >
       {name ? <input type="hidden" name={name} value={checked ? 'true' : 'false'} /> : null}
-      {checked ? <Check className="h-3 w-3 stroke-[3] text-white" /> : null}
+      {checked ? <Check className="h-3 w-3 stroke-[3] text-brand-fg" /> : null}
     </button>
   );
 }

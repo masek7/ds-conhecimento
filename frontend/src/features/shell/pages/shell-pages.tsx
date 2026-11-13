@@ -167,7 +167,7 @@ export function CatalogShellPage({
                 aria-pressed={previewState === mode.id}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                   previewState === mode.id
-                    ? 'bg-brand text-white shadow-xs'
+                    ? 'bg-brand text-brand-fg shadow-xs'
                     : 'text-ink-secondary hover:text-ink'
                 }`}
               >
@@ -239,7 +239,7 @@ export function CatalogShellPage({
         /* Visão Compacta Linear */
         <div
           data-testid="catalog-layout-linear"
-          className="overflow-hidden rounded-xl border border-border-default bg-white shadow-xs"
+          className="overflow-hidden rounded-xl border border-border-default bg-surface shadow-xs"
         >
           <div className="grid grid-cols-12 border-b border-border-default bg-surface-secondary px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
             <div className="col-span-6 sm:col-span-7">Procedimento / Manual</div>
@@ -283,7 +283,7 @@ export function CatalogShellPage({
             <Link
               key={doc.code}
               to={`/documents/${doc.code}`}
-              className="group flex flex-col justify-between rounded-xl border border-border-default bg-white p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
+              className="group flex flex-col justify-between rounded-xl border border-border-default bg-surface p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -345,7 +345,7 @@ export function DocumentShellPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="rounded-xl border border-border-default bg-white p-6 shadow-xs sm:p-8">
+      <div className="rounded-xl border border-border-default bg-surface p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-4">
           <div className="flex items-center gap-2">
             <Badge variant={isEditing ? 'draft' : 'published'}>
@@ -383,7 +383,7 @@ export function DocumentShellPage() {
 export function GovernanceShellPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="rounded-xl border border-border-default bg-white p-6 shadow-xs">
+      <div className="rounded-xl border border-border-default bg-surface p-6 shadow-xs">
         <h1 className="font-display text-xl font-bold text-ink">
           Painel de Governança Corporativa &amp; Trilha de Auditoria
         </h1>

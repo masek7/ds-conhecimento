@@ -164,7 +164,7 @@ export function SpotlightDialog() {
     >
       <div
         onKeyDown={handleKeyDown}
-        className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+        className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150"
       >
         {/* Barra de Pesquisa */}
         <div className="relative flex items-center border-b border-border-default px-4">
@@ -211,8 +211,8 @@ export function SpotlightDialog() {
                 className={cn(
                   'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
                   selectedDept === ''
-                    ? 'bg-brand text-white'
-                    : 'bg-white text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
+                    ? 'bg-brand text-brand-fg'
+                    : 'bg-surface text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
                 )}
               >
                 Todos os Departamentos
@@ -226,8 +226,8 @@ export function SpotlightDialog() {
                   className={cn(
                     'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
                     selectedDept === dept.slug
-                      ? 'bg-brand text-white'
-                      : 'bg-white text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
+                      ? 'bg-brand text-brand-fg'
+                      : 'bg-surface text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
                   )}
                 >
                   {dept.name}
@@ -247,8 +247,8 @@ export function SpotlightDialog() {
                 className={cn(
                   'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
                   selectedStatus === opt.id
-                    ? 'bg-brand text-white'
-                    : 'bg-white text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
+                    ? 'bg-brand text-brand-fg'
+                    : 'bg-surface text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
                 )}
               >
                 {opt.label}
@@ -398,7 +398,7 @@ export function SpotlightDialog() {
               <CornerDownLeft className="h-3 w-3" /> Abrir Documento
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="rounded border bg-white px-1">ESC</kbd> Fechar
+              <kbd className="rounded border border-border-default bg-surface px-1">ESC</kbd> Fechar
             </span>
           </div>
         </div>

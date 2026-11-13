@@ -27,7 +27,7 @@ export function LoadingState({
       aria-live="polite"
       aria-busy="true"
       className={cn(
-        'mx-auto w-full max-w-4xl rounded-xl border border-border-default bg-white p-6 shadow-xs',
+        'mx-auto w-full max-w-4xl rounded-xl border border-border-default bg-surface p-6 shadow-xs',
         className
       )}
     >
@@ -79,7 +79,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        'mx-auto w-full max-w-2xl rounded-xl border border-red-200 bg-white p-6 shadow-xs',
+        'mx-auto w-full max-w-2xl rounded-xl border border-danger-border bg-surface p-6 shadow-xs',
         className
       )}
     >
@@ -108,7 +108,7 @@ export function ErrorState({
             {showBackToCatalog ? (
               <Link
                 to="/"
-                className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-default bg-white px-3 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
+                className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-border-default bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-surface-secondary"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Voltar ao Acervo Corporativo</span>
@@ -140,7 +140,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'mx-auto flex w-full max-w-xl flex-col items-center justify-center rounded-xl border border-border-default bg-white px-6 py-10 text-center shadow-xs',
+        'mx-auto flex w-full max-w-xl flex-col items-center justify-center rounded-xl border border-border-default bg-surface px-6 py-10 text-center shadow-xs',
         className
       )}
     >

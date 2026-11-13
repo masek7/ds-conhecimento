@@ -112,8 +112,16 @@
   color: #f8fafc;
   padding: 1rem;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
   overflow-x: auto;
   margin: 1rem 0;
+}
+
+:root.dark .ds-prose pre,
+:root.dark .markdown-body pre,
+:root.dark .tiptap.ProseMirror pre {
+  background-color: #020617;
+  color: #e2e8f0;
 }
 
 .ds-prose pre code,

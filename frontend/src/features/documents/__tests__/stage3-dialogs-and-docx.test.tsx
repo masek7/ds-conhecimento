@@ -325,6 +325,7 @@ describe('Etapa 3 — Modais (Novo Procedimento, Importação DOCX e Publicaçã
 
   it('PublishVersionDialog exibe erro da API inline, publica versão e fecha com Escape', async () => {
     let failPublish = true;
+    let transitionBody: unknown = null;
 
     vi.stubGlobal(
       'fetch',
@@ -338,7 +339,8 @@ describe('Etapa 3 — Modais (Novo Procedimento, Importação DOCX e Publicaçã
             })
           );
         }
-        if (url.includes('/transitions') && init?.method === 'POST') {
+        if (url.includes('/transition') && init?.method === 'POST') {
+          transitionBody = init.body ? JSON.parse(String(init.body)) : null;
           if (failPublish) {
             return Promise.resolve(
               new Response(JSON.stringify({ detail: 'Permissão insuficiente para homologação.' }), {
@@ -382,5 +384,6 @@ describe('Etapa 3 — Modais (Novo Procedimento, Importação DOCX e Publicaçã
     fireEvent.click(screen.getByRole('button', { name: /Confirmar e Publicar/i }));
 
     expect(await screen.findByTestId('reader-route')).toBeInTheDocument();
+    expect(transitionBody).toEqual({ target_status: 'published' });
   });
 });

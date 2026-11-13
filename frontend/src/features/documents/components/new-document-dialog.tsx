@@ -137,11 +137,11 @@ export function NewDocumentDialog() {
         if (e.target === e.currentTarget) closeNewDoc();
       }}
     >
-      <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         {/* Cabeçalho */}
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-white">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-brand-fg">
               <Plus className="h-4 w-4" />
             </div>
             <div>
@@ -246,7 +246,7 @@ export function NewDocumentDialog() {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Breve resumo da finalidade deste procedimento..."
-              className="w-full rounded-md border border-border-default bg-white p-2 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
+              className="w-full rounded-md border border-border-default bg-surface p-2 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
             />
           </div>
 

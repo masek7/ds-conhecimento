@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useParams, useNavigate, Link } from 'react-router';
+import { useParams, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEditor, EditorContent } from '@tiptap/react';
 import {
@@ -16,13 +16,13 @@ import {
   Columns,
   Eye,
   FileCode,
-  Save,
-  CheckCircle,
   Send,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { LoadingState, ErrorState } from '@/components/layout/state-views';
+import { useToast } from '@/components/ui/toast';
+import { useAuth } from '@/features/auth/context/auth-context';
 import { useShell } from '@/features/shell/context/shell-context';
 import {
   fetchDocumentDetailsApi,
@@ -37,6 +37,8 @@ import {
   serializeAstToMarkdown,
   renderMarkdownToHtml,
 } from '@/features/editor/config/markdown-engine';
+import { sanitizeDocumentHtml } from '@/features/documents/utils/sanitize-html';
+import { getApiErrorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
 export type EditorMode = 'visual' | 'markdown' | 'split';
@@ -45,6 +47,8 @@ export function DocumentEditorPage() {
   const params = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const { user } = useAuth();
   const {
     setActiveDocument,
     editorSaveDraftTrigger,
@@ -60,22 +64,23 @@ export function DocumentEditorPage() {
   const [changeSummary, setChangeSummary] = React.useState('');
   const [isSavingDraft, setIsSavingDraft] = React.useState(false);
   const [isPublishing, setIsPublishing] = React.useState(false);
+  const [isSubmittingReview, setIsSubmittingReview] = React.useState(false);
   const [saveFeedback, setSaveFeedback] = React.useState<string | null>(null);
 
-  // Consulta detalhes do documento
+  // Consulta detalhes do documento (isolada por usuário + AbortSignal)
   const {
     data: document,
     isLoading,
     isError,
     refetch,
   } = useQuery({
-    queryKey: ['document', deptSlug ?? 'lookup', docSlug],
-    queryFn: async (): Promise<DocumentDetails> => {
+    queryKey: ['document', user?.id ?? 'anonymous', deptSlug ?? 'lookup', docSlug],
+    queryFn: async ({ signal }): Promise<DocumentDetails> => {
       if (!docSlug) throw new Error('Identificador de documento ausente.');
       if (deptSlug) {
-        return fetchDocumentDetailsApi(deptSlug, docSlug);
+        return fetchDocumentDetailsApi(deptSlug, docSlug, signal);
       }
-      return fetchDocumentLookupApi(docSlug);
+      return fetchDocumentLookupApi(docSlug, signal);
     },
     enabled: Boolean(docSlug),
     staleTime: 1000 * 30,
@@ -164,101 +169,131 @@ export function DocumentEditorPage() {
     setMode(newMode);
   };
 
+  const getCurrentMarkdown = React.useCallback(() => {
+    if (mode === 'visual' && editor) {
+      try {
+        return serializeAstToMarkdown(editor.getJSON());
+      } catch {
+        return markdownContent;
+      }
+    }
+    return markdownContent;
+  }, [mode, editor, markdownContent]);
+
   // Salvar Rascunho
   const handleSaveDraft = React.useCallback(async () => {
-    if (!document) return;
+    if (!document || !document.can_edit || isSavingDraft) return;
     setIsSavingDraft(true);
     setSaveFeedback(null);
 
-    // Garante que o markdown atual do editor seja utilizado se estiver em modo visual
-    let contentToSave = markdownContent;
-    if (mode === 'visual' && editor) {
-      try {
-        contentToSave = serializeAstToMarkdown(editor.getJSON());
-      } catch {
-        contentToSave = markdownContent;
-      }
-    }
+    const contentToSave = getCurrentMarkdown();
 
     try {
       await saveDocumentDraftApi(document.id, {
         content_markdown: contentToSave,
         change_summary: changeSummary.trim() || 'Rascunho salvo no editor',
+        expected_version: document.current_version?.version_number,
       });
 
-      await queryClient.invalidateQueries({
-        queryKey: ['document', document.department.slug, document.slug],
-      });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
+      await queryClient.invalidateQueries({ queryKey: ['documents'] });
 
       setSaveFeedback('Rascunho salvo com sucesso!');
+      toast.success(
+        'Rascunho salvo',
+        `Nova versão de trabalho registrada para "${document.title}".`
+      );
       setTimeout(() => setSaveFeedback(null), 3000);
     } catch (err) {
       console.error(err);
-      alert('Falha ao salvar rascunho.');
+      toast.error(
+        'Falha ao salvar rascunho',
+        getApiErrorMessage(err, 'Não foi possível salvar as alterações de rascunho.')
+      );
     } finally {
       setIsSavingDraft(false);
     }
-  }, [document, markdownContent, mode, editor, changeSummary, queryClient]);
+  }, [document, isSavingDraft, getCurrentMarkdown, changeSummary, queryClient, toast]);
 
   // Publicar Versão
   const handlePublish = React.useCallback(async () => {
-    if (!document) return;
-    setIsPublishing(true);
-
-    let contentToSave = markdownContent;
-    if (mode === 'visual' && editor) {
-      try {
-        contentToSave = serializeAstToMarkdown(editor.getJSON());
-      } catch {
-        contentToSave = markdownContent;
-      }
+    if (!document || isPublishing) return;
+    if (!document.can_publish) {
+      toast.error(
+        'Permissão insuficiente para publicar',
+        'Seu perfil permite editar rascunhos, mas não homologar publicações. Utilize "Submeter p/ Revisão".'
+      );
+      return;
     }
+
+    setIsPublishing(true);
+    const contentToSave = getCurrentMarkdown();
 
     try {
       // 1. Salva rascunho antes
       await saveDocumentDraftApi(document.id, {
         content_markdown: contentToSave,
         change_summary: changeSummary.trim() || 'Atualização para publicação',
+        expected_version: document.current_version?.version_number,
       });
 
       // 2. Transiciona para publicado
       await transitionDocumentApi(document.id, {
-        action: 'publish',
-        change_summary: changeSummary.trim() || 'Publicação de nova versão',
+        target_status: 'published',
       });
 
       await queryClient.invalidateQueries({ queryKey: ['navigation', 'tree'] });
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
-      await queryClient.invalidateQueries({
-        queryKey: ['document', document.department.slug, document.slug],
-      });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
 
+      toast.success(
+        'Versão publicada oficialmente',
+        `O procedimento "${document.slug}" está disponível para leitura corporativa.`
+      );
       navigate(`/documents/${document.department.slug}/${document.slug}`);
     } catch (err) {
       console.error(err);
-      alert('Falha ao publicar versão.');
+      toast.error(
+        'Falha ao publicar versão',
+        getApiErrorMessage(err, 'Não foi possível concluir a publicação do procedimento.')
+      );
     } finally {
       setIsPublishing(false);
     }
-  }, [document, markdownContent, mode, editor, changeSummary, queryClient, navigate]);
+  }, [document, isPublishing, getCurrentMarkdown, changeSummary, queryClient, navigate, toast]);
 
   // Submeter para Revisão
   const handleSubmitReview = async () => {
-    if (!document) return;
+    if (!document || !document.can_edit || isSubmittingReview) return;
+    setIsSubmittingReview(true);
+    const contentToSave = getCurrentMarkdown();
+
     try {
       await saveDocumentDraftApi(document.id, {
-        content_markdown: markdownContent,
+        content_markdown: contentToSave,
         change_summary: changeSummary.trim() || 'Submetido para revisão',
+        expected_version: document.current_version?.version_number,
       });
       await transitionDocumentApi(document.id, {
-        action: 'submit_review',
-        change_summary: changeSummary.trim() || 'Submetido para conferência normativa',
+        target_status: 'in_review',
       });
+      await queryClient.invalidateQueries({ queryKey: ['navigation', 'tree'] });
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
+
+      toast.success(
+        'Submetido para revisão',
+        `O rascunho "${document.slug}" foi enviado para conferência normativa.`
+      );
       navigate(`/documents/${document.department.slug}/${document.slug}`);
     } catch (err) {
       console.error(err);
-      alert('Falha ao submeter para revisão.');
+      toast.error(
+        'Falha ao submeter para revisão',
+        getApiErrorMessage(err, 'Não foi possível enviar o documento para revisão.')
+      );
+    } finally {
+      setIsSubmittingReview(false);
     }
   };
 
@@ -300,12 +335,23 @@ export function DocumentEditorPage() {
     );
   }
 
-  const readerUrl = `/documents/${document.department.slug}/${document.slug}`;
+  if (!document.can_edit) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12">
+        <ErrorState
+          title="Edição não autorizada"
+          message={`Seu perfil não possui permissão de autoria para alterar "${document.title}".`}
+          statusCode={403}
+          showBackToCatalog
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[calc(100vh-52px)] flex-col bg-surface-secondary/40">
       {/* 1. Barra de Ferramentas de Formatação (Toolbar) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-default bg-white px-4 py-2 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-default bg-surface px-4 py-2 shadow-2xs">
         {/* Grupo Esquerdo: Histórico e Estilos de Texto */}
         <div className="flex flex-wrap items-center gap-1">
           <button
@@ -472,7 +518,7 @@ export function DocumentEditorPage() {
             className={cn(
               'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all',
               mode === 'visual'
-                ? 'bg-brand text-white shadow-xs'
+                ? 'bg-brand text-brand-fg shadow-xs'
                 : 'text-ink-secondary hover:text-ink'
             )}
           >
@@ -485,7 +531,7 @@ export function DocumentEditorPage() {
             className={cn(
               'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all',
               mode === 'markdown'
-                ? 'bg-brand text-white shadow-xs'
+                ? 'bg-brand text-brand-fg shadow-xs'
                 : 'text-ink-secondary hover:text-ink'
             )}
           >
@@ -498,7 +544,7 @@ export function DocumentEditorPage() {
             className={cn(
               'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all',
               mode === 'split'
-                ? 'bg-brand text-white shadow-xs'
+                ? 'bg-brand text-brand-fg shadow-xs'
                 : 'text-ink-secondary hover:text-ink'
             )}
           >
@@ -512,102 +558,89 @@ export function DocumentEditorPage() {
       <div className="flex-1 overflow-y-auto">
         {mode === 'visual' ? (
           <div className="mx-auto max-w-4xl py-6 px-4">
-            <div className="rounded-2xl border border-border-default bg-white shadow-xs">
+            <div className="rounded-2xl border border-border-default bg-surface shadow-xs">
               <EditorContent editor={editor} />
             </div>
           </div>
         ) : mode === 'markdown' ? (
           <div className="mx-auto max-w-4xl py-6 px-4">
-            <div className="rounded-2xl border border-border-default bg-white p-4 shadow-xs">
+            <div className="rounded-2xl border border-border-default bg-surface p-4 shadow-xs">
               <textarea
                 value={markdownContent}
                 onChange={(e) => setMarkdownContent(e.target.value)}
                 placeholder="Escreva a documentação em Markdown GFM..."
-                className="h-[600px] w-full resize-none font-mono text-xs leading-relaxed text-ink focus:outline-none"
+                className="h-[600px] w-full resize-none bg-transparent font-mono text-xs leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
               />
             </div>
           </div>
         ) : (
           /* Modo Lado a Lado (Split View) */
           <div className="grid h-full grid-cols-2 divide-x divide-border-default">
-            <div className="h-full overflow-y-auto bg-white p-4">
+            <div className="h-full overflow-y-auto bg-surface p-4">
               <textarea
                 value={markdownContent}
                 onChange={(e) => setMarkdownContent(e.target.value)}
                 placeholder="Escreva a documentação em Markdown GFM..."
-                className="h-full w-full resize-none font-mono text-xs leading-relaxed text-ink focus:outline-none"
+                className="h-full w-full resize-none bg-transparent font-mono text-xs leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
               />
             </div>
-            <div className="h-full overflow-y-auto bg-white p-6">
+            <div className="h-full overflow-y-auto bg-surface p-6">
               <div
                 className="ds-prose markdown-body"
-                dangerouslySetInnerHTML={{ __html: renderMarkdownToHtml(markdownContent) }}
+                dangerouslySetInnerHTML={{
+                  __html: sanitizeDocumentHtml(renderMarkdownToHtml(markdownContent)),
+                }}
               />
             </div>
           </div>
         )}
       </div>
 
-      {/* 3. Rodapé Operacional de Publicação e Rascunho */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-default bg-white px-4 py-3 shadow-xs">
-        <div className="flex items-center gap-2 text-xs text-ink-secondary">
-          <span className="font-semibold text-amber-700">💡 Dica:</span>
-          <span>Digite <kbd className="rounded border px-1">/</kbd> para inserir comandos rápidos e blocos.</span>
+      {/* 3. Rodapé Operacional Alinhado ao Rodapé da Sidebar (h-[52px]) */}
+      <div className="flex min-h-[52px] shrink-0 items-center justify-between gap-3 border-t border-border-default bg-surface px-4 lg:h-[52px]">
+        <div className="hidden items-center gap-2 text-xs text-ink-secondary xl:flex">
+          <span className="font-semibold text-warning">💡 Dica:</span>
+          <span>
+            Digite{' '}
+            <kbd className="rounded border border-border-default bg-surface-secondary px-1 text-[11px] text-ink">
+              /
+            </kbd>{' '}
+            para inserir comandos rápidos e blocos.
+          </span>
           {saveFeedback ? (
-            <span className="ml-3 font-semibold text-emerald-700 animate-in fade-in">
+            <span className="ml-2 font-semibold text-success animate-in fade-in">
               ✓ {saveFeedback}
             </span>
           ) : null}
         </div>
 
-        <div className="flex flex-1 max-w-md items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-md">
           <Input
             type="text"
             value={changeSummary}
             onChange={(e) => setChangeSummary(e.target.value)}
             placeholder="Resumo da versão (ex: Atualização das regras de prazo)..."
+            aria-label="Resumo da versão"
             className="h-8 text-xs"
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <Link
-            to={readerUrl}
-            className="inline-flex h-8 items-center justify-center rounded-md border border-border-default bg-white px-3 text-xs font-semibold text-ink-secondary hover:bg-surface-secondary hover:text-ink"
-          >
-            Cancelar
-          </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          {saveFeedback ? (
+            <span className="text-xs font-semibold text-success xl:hidden">
+              ✓ {saveFeedback}
+            </span>
+          ) : null}
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={isSavingDraft}
-            onClick={handleSaveDraft}
-            className="h-8 gap-1.5 text-xs font-semibold"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>{isSavingDraft ? 'Salvando...' : 'Salvar Rascunho'}</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleSubmitReview}
+            disabled={isSavingDraft || isPublishing || isSubmittingReview}
+            onClick={() => void handleSubmitReview()}
             className="h-8 gap-1.5 text-xs font-semibold"
           >
             <Send className="h-3.5 w-3.5" />
-            <span>Submeter p/ Revisão</span>
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={isPublishing}
-            onClick={handlePublish}
-            className="h-8 gap-1.5 bg-brand text-xs font-semibold text-white hover:bg-brand-hover"
-          >
-            <CheckCircle className="h-3.5 w-3.5" />
-            <span>{isPublishing ? 'Publicando...' : 'Publicar Versão'}</span>
+            <span>{isSubmittingReview ? 'Submetendo...' : 'Submeter p/ Revisão'}</span>
           </Button>
         </div>
       </div>
