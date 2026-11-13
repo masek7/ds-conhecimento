@@ -123,13 +123,19 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
             headers: { 'content-type': 'application/json' },
           });
         }
-        if (url.endsWith('/save-draft') && init?.method === 'PUT') {
+        if (
+          (url.endsWith('/save-draft') && init?.method === 'PUT') ||
+          (url.includes('/drafts') && (init?.method === 'POST' || init?.method === 'PUT'))
+        ) {
           savedDraftUrl = url;
           savedDraftBody = JSON.parse(String(init.body));
-          return new Response(JSON.stringify({ message: 'Salvo', version_number: 4 }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
+          return new Response(
+            JSON.stringify({ id: 'draft-1', message: 'Salvo', version_number: 4 }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            }
+          );
         }
         if (url.endsWith('/transition') && init?.method === 'POST') {
           transitionUrl = url;
@@ -167,15 +173,15 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
     expect(screen.queryByTestId('topbar-publish-btn')).toBeNull();
     expect(screen.queryByRole('button', { name: /Publicar Versão/i })).toBeNull();
 
-    // Salvar Rascunho do TopBar deve atingir PUT /save-draft com expected_version
+    // Salvar Rascunho do TopBar deve atingir POST /drafts com base_version_number
     const saveBtn = screen.getByRole('button', { name: /Salvar Rascunho/i });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
-      expect(savedDraftUrl).toContain('/api/documents/doc-42/save-draft');
+      expect(savedDraftUrl).toContain('/api/documents/doc-42/drafts');
     });
     expect(savedDraftBody).toMatchObject({
-      expected_version: 3,
+      base_version_number: 3,
     });
 
     // Toast institucional de sucesso em vez de alert()
@@ -253,17 +259,20 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
             { status: 200, headers: { 'content-type': 'application/json' } }
           );
         }
-        if (url.endsWith('/save-draft')) {
+        if (url.endsWith('/save-draft') || url.includes('/drafts')) {
           if (failSaveDraft) {
             return new Response(JSON.stringify({ detail: 'Conflito de versão detectado.' }), {
               status: 409,
               headers: { 'content-type': 'application/json' },
             });
           }
-          return new Response(JSON.stringify({ message: 'Salvo', version_number: 4 }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
+          return new Response(
+            JSON.stringify({ id: 'draft-1', message: 'Salvo', version_number: 4 }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            }
+          );
         }
         if (url.endsWith('/transition')) {
           return new Response(JSON.stringify({ detail: 'Transição editorial negada.' }), {

@@ -153,6 +153,7 @@ class Document(Base):
     category = relationship("Category", back_populates="documents")
     owner = relationship("User", back_populates="documents_owned")
     versions = relationship("DocumentVersion", foreign_keys="DocumentVersion.document_id", back_populates="document", cascade="all, delete-orphan", order_by="desc(DocumentVersion.version_number)")
+    drafts = relationship("DocumentDraft", foreign_keys="DocumentDraft.document_id", back_populates="document", cascade="all, delete-orphan", order_by="desc(DocumentDraft.updated_at)")
     tags = relationship("Tag", secondary=document_tags, back_populates="documents")
     media_files = relationship("Media", back_populates="document", cascade="all, delete-orphan")
     comments = relationship("Comment", back_populates="document", cascade="all, delete-orphan")
@@ -290,3 +291,24 @@ class DocumentViewer(Base):
 
     document = relationship("Document")
     user = relationship("User")
+
+
+class DocumentDraft(Base):
+    """Rascunhos isolados de um documento, separados das versões publicadas oficiais."""
+    __tablename__ = "document_drafts"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    base_version_id = Column(String(36), ForeignKey("document_versions.id", ondelete="SET NULL"), nullable=True)
+    base_version_number = Column(Integer, nullable=True)
+    title = Column(String(255), nullable=False)
+    content_markdown = Column(Text, nullable=False)
+    change_summary = Column(Text, nullable=True)
+    status = Column(String(30), nullable=False, default="draft", index=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    document = relationship("Document", foreign_keys=[document_id], back_populates="drafts")
+    author = relationship("User", foreign_keys=[author_user_id])
+    base_version = relationship("DocumentVersion", foreign_keys=[base_version_id])

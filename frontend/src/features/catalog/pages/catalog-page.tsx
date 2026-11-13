@@ -421,7 +421,11 @@ export function CatalogPage({
               </div>
               <ul className="divide-y divide-border-subtle">
                 {effectiveDocs.map((doc) => {
-                  const docRoute = `/documents/${doc.department_slug}/${doc.slug}`;
+                  const baseRoute = `/documents/${doc.department_slug}/${doc.slug}`;
+                  const docRoute =
+                    statusFilter === 'draft' && doc.latest_draft_id
+                      ? `${baseRoute}?draftId=${encodeURIComponent(doc.latest_draft_id)}`
+                      : baseRoute;
                   const ver = doc.published_version_number
                     ? `v${doc.published_version_number}`
                     : `v${doc.latest_version_number}`;
@@ -459,7 +463,15 @@ export function CatalogPage({
                           {ver}
                         </span>
                       </div>
-                      <div className="col-span-6 flex justify-end sm:col-span-2">
+                      <div className="col-span-6 flex items-center justify-end gap-1.5 sm:col-span-2">
+                        {doc.has_draft && doc.status !== 'draft' ? (
+                          <Badge
+                            variant={doc.latest_draft_is_stale ? 'review' : 'draft'}
+                            className="shrink-0"
+                          >
+                            {doc.latest_draft_is_stale ? 'Rascunho antigo' : 'Rascunho'}
+                          </Badge>
+                        ) : null}
                         <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
                       </div>
                     </>
@@ -504,7 +516,11 @@ export function CatalogPage({
               className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
             >
               {effectiveDocs.map((doc) => {
-                const docRoute = `/documents/${doc.department_slug}/${doc.slug}`;
+                const baseRoute = `/documents/${doc.department_slug}/${doc.slug}`;
+                const docRoute =
+                  statusFilter === 'draft' && doc.latest_draft_id
+                    ? `${baseRoute}?draftId=${encodeURIComponent(doc.latest_draft_id)}`
+                    : baseRoute;
                 const ver = doc.published_version_number
                   ? `v${doc.published_version_number}`
                   : `v${doc.latest_version_number}`;
@@ -528,9 +544,19 @@ export function CatalogPage({
                           )}
                           <span className="truncate">{doc.category_name || doc.department_name}</span>
                         </span>
-                        <Badge variant={statusMeta.badgeVariant} className="shrink-0">
-                          {statusMeta.label}
-                        </Badge>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {doc.has_draft && doc.status !== 'draft' ? (
+                            <Badge
+                              variant={doc.latest_draft_is_stale ? 'review' : 'draft'}
+                              className="shrink-0"
+                            >
+                              {doc.latest_draft_is_stale ? 'Rascunho antigo' : 'Rascunho'}
+                            </Badge>
+                          ) : null}
+                          <Badge variant={statusMeta.badgeVariant} className="shrink-0">
+                            {statusMeta.label}
+                          </Badge>
+                        </div>
                       </div>
                       <h2 className="mt-2.5 text-base font-bold text-ink transition-colors group-hover:text-brand">
                         {doc.title}

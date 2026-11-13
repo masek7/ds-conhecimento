@@ -14,6 +14,11 @@ export interface CatalogDocument {
   category_name: string;
   published_version_number?: number | null;
   latest_version_number: number;
+  has_draft?: boolean;
+  draft_count?: number;
+  latest_draft_id?: string | null;
+  latest_draft_base_version_number?: number | null;
+  latest_draft_is_stale?: boolean;
   updated_at: string;
   tags: string[];
   can_edit: boolean;
@@ -28,6 +33,26 @@ export interface DocumentVersionSummary {
   created_by: string;
   created_at: string;
   is_published: boolean;
+}
+
+export interface DocumentDraftSummary {
+  id: string;
+  title: string;
+  status: 'draft' | 'in_review';
+  author_user_id: string;
+  author_name: string;
+  base_version_id?: string | null;
+  base_version_number?: number | null;
+  latest_published_version_number?: number | null;
+  is_stale: boolean;
+  change_summary?: string | null;
+  updated_at: string;
+}
+
+export interface DocumentDraftDetails extends DocumentDraftSummary {
+  document_id: string;
+  content_markdown: string;
+  created_at: string;
 }
 
 export interface CommentAnchorData {
@@ -85,6 +110,7 @@ export interface DocumentDetails {
     is_published: boolean;
   };
   versions: DocumentVersionSummary[];
+  drafts?: DocumentDraftSummary[];
   comments: DocumentComment[];
   tags: string[];
   can_edit: boolean;
@@ -362,4 +388,78 @@ export function useDocumentsQuery(params?: {
     queryFn: ({ signal }) => fetchDocumentsApi(params, signal),
     staleTime: 1000 * 30,
   });
+}
+
+
+export async function fetchDocumentDraftApi(
+  docId: string,
+  draftId: string,
+  signal?: AbortSignal
+): Promise<DocumentDraftDetails> {
+  return apiClient.get<DocumentDraftDetails>(
+    `/api/documents/${encodeURIComponent(docId)}/drafts/${encodeURIComponent(draftId)}`,
+    { signal }
+  );
+}
+
+export async function createDocumentDraftApi(
+  docId: string,
+  payload: {
+    title?: string;
+    content_markdown: string;
+    change_summary?: string;
+    base_version_number?: number | null;
+    status?: 'draft' | 'in_review';
+  }
+): Promise<DocumentDraftDetails> {
+  return apiClient.post<DocumentDraftDetails>(
+    `/api/documents/${encodeURIComponent(docId)}/drafts`,
+    payload
+  );
+}
+
+export async function updateDocumentDraftApi(
+  docId: string,
+  draftId: string,
+  payload: {
+    title?: string;
+    content_markdown: string;
+    change_summary?: string;
+    status?: 'draft' | 'in_review';
+  }
+): Promise<DocumentDraftDetails> {
+  return apiClient.put<DocumentDraftDetails>(
+    `/api/documents/${encodeURIComponent(docId)}/drafts/${encodeURIComponent(draftId)}`,
+    payload
+  );
+}
+
+export async function rebaseDocumentDraftApi(
+  docId: string,
+  draftId: string,
+  useLatestContent = true
+): Promise<DocumentDraftDetails> {
+  return apiClient.post<DocumentDraftDetails>(
+    `/api/documents/${encodeURIComponent(docId)}/drafts/${encodeURIComponent(draftId)}/rebase`,
+    { use_latest_content: useLatestContent }
+  );
+}
+
+export async function publishDocumentDraftApi(
+  docId: string,
+  draftId: string
+): Promise<{ message: string; version_number: number; status: string }> {
+  return apiClient.post<{ message: string; version_number: number; status: string }>(
+    `/api/documents/${encodeURIComponent(docId)}/drafts/${encodeURIComponent(draftId)}/publish`,
+    {}
+  );
+}
+
+export async function deleteDocumentDraftApi(
+  docId: string,
+  draftId: string
+): Promise<{ message: string; draft_id: string }> {
+  return apiClient.delete<{ message: string; draft_id: string }>(
+    `/api/documents/${encodeURIComponent(docId)}/drafts/${encodeURIComponent(draftId)}`
+  );
 }

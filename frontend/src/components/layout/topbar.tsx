@@ -37,6 +37,7 @@ export function TopBar() {
     openVersionsDrawer,
     openCommentsDrawer,
     activeDocument,
+    historicalSnapshotVersion,
     triggerEditorSaveDraft,
     triggerEditorPublish,
   } = useShell();
@@ -55,7 +56,14 @@ export function TopBar() {
   const readerPath = currentDeptSlug
     ? `/documents/${currentDeptSlug}/${currentDocSlug}`
     : `/documents/${currentDocSlug}`;
-  const editorPath = `${readerPath}/edit`;
+  const searchParams = new URLSearchParams(location.search);
+  const activeDraftId = searchParams.get('draftId');
+  const editQuery = activeDraftId
+    ? `?draftId=${encodeURIComponent(activeDraftId)}`
+    : historicalSnapshotVersion !== null
+      ? `?version=${historicalSnapshotVersion}`
+      : '';
+  const editorPath = `${readerPath}/edit${editQuery}`;
 
   const versionNumber = activeDocument?.current_version?.version_number ?? 1;
   const commentsCount = activeDocument?.comments?.length ?? 0;

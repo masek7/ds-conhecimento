@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { useParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useParams, useSearchParams, useNavigate } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Tag as TagIcon,
   AlertTriangle,
@@ -8,22 +8,32 @@ import {
   ListOrdered,
   ChevronDown,
   MessageSquarePlus,
+  FileEdit,
+  Send,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   LoadingState,
   ErrorState,
 } from '@/components/layout/state-views';
+import { useToast } from '@/components/ui/toast';
+import { ApiError, getApiErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/features/auth/context/auth-context';
 import { useShell } from '@/features/shell/context/shell-context';
 import {
   fetchDocumentDetailsApi,
   fetchDocumentLookupApi,
   fetchHistoricalVersionApi,
+  fetchDocumentDraftApi,
+  publishDocumentDraftApi,
+  rebaseDocumentDraftApi,
+  deleteDocumentDraftApi,
   registerDocumentPresenceApi,
   removeDocumentPresenceKeepalive,
   type DocumentDetails,
 } from '@/features/documents/api/documents-api';
+import { StaleDraftDialog } from '@/features/documents/components/stale-draft-dialog';
 import { renderMarkdownToHtml } from '@/features/editor/config/markdown-engine';
 import {
   stripDuplicateDocumentHeader,
@@ -34,7 +44,14 @@ import { getDocumentStatusMeta } from '@/features/documents/utils/document-statu
 
 export function DocumentReaderPage() {
   const params = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const { user } = useAuth();
+  const draftId = searchParams.get('draftId');
+  const [isStaleDialogOpen, setIsStaleDialogOpen] = React.useState(false);
+  const [isDraftActionPending, setIsDraftActionPending] = React.useState(false);
   const {
     setActiveDocument,
     historicalSnapshotVersion,
@@ -89,6 +106,23 @@ export function DocumentReaderPage() {
     enabled: Boolean(document?.id && historicalSnapshotVersion !== null),
   });
 
+  // Consulta rascunho específico se ?draftId=... estiver presente na URL
+  const {
+    data: draftDetails,
+    isLoading: isDraftLoading,
+    isError: isDraftError,
+    refetch: refetchDraft,
+  } = useQuery({
+    queryKey: ['document', user?.id ?? 'anonymous', document?.id, 'draft', draftId],
+    queryFn: ({ signal }) => {
+      if (!document?.id || !draftId) {
+        throw new Error('Rascunho não especificado.');
+      }
+      return fetchDocumentDraftApi(document.id, draftId, signal);
+    },
+    enabled: Boolean(document?.id && draftId),
+  });
+
   // Sincroniza documento ativo no ShellContext e atualiza Breadcrumbs com nomes legíveis
   React.useEffect(() => {
     if (document) {
@@ -139,13 +173,16 @@ export function DocumentReaderPage() {
     };
   }, [document?.id]);
 
-  // Conteúdo Markdown atual ou histórico
+  // Conteúdo Markdown atual, histórico ou de rascunho
   const rawMarkdown = React.useMemo(() => {
+    if (draftId && draftDetails) {
+      return draftDetails.content_markdown;
+    }
     if (historicalSnapshotVersion !== null && historicalSnapshot) {
       return historicalSnapshot.content_markdown;
     }
     return document?.current_version?.content_markdown ?? '';
-  }, [historicalSnapshotVersion, historicalSnapshot, document]);
+  }, [draftId, draftDetails, historicalSnapshotVersion, historicalSnapshot, document]);
 
   // Filtra duplicações entre o cabeçalho e o início do conteúdo, preservando títulos editoriais legítimos
   const displayMarkdown = React.useMemo(() => {
@@ -231,9 +268,145 @@ export function DocumentReaderPage() {
   const statusMeta = getDocumentStatusMeta(document.status);
   const readerStatusLabel =
     document.status === 'published' ? 'Publicado Oficial' : statusMeta.label;
+  const docEditBasePath = `/documents/${document.department.slug}/${document.slug}/edit`;
+
+  const clearDraftQueryParam = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('draftId');
+    setSearchParams(next, { replace: true });
+  };
+
+  const handlePublishDraftFromReader = async () => {
+    if (!draftId || !draftDetails) return;
+    if (draftDetails.is_stale) {
+      setIsStaleDialogOpen(true);
+      return;
+    }
+    setIsDraftActionPending(true);
+    try {
+      const res = await publishDocumentDraftApi(document.id, draftId);
+      toast.success(res.message);
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
+      await queryClient.invalidateQueries({ queryKey: ['documents'] });
+      await queryClient.invalidateQueries({ queryKey: ['navigation'] });
+      clearDraftQueryParam();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setIsStaleDialogOpen(true);
+        return;
+      }
+      toast.error(getApiErrorMessage(error, 'Falha ao publicar rascunho.'));
+    } finally {
+      setIsDraftActionPending(false);
+    }
+  };
+
+  const handleRebaseDraftFromReader = async () => {
+    if (!draftId) return;
+    setIsDraftActionPending(true);
+    try {
+      await rebaseDocumentDraftApi(document.id, draftId, true);
+      toast.success('Rascunho atualizado para a versão publicada mais recente.');
+      setIsStaleDialogOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
+      navigate(`${docEditBasePath}?draftId=${encodeURIComponent(draftId)}`);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Falha ao atualizar o rascunho.'));
+    } finally {
+      setIsDraftActionPending(false);
+    }
+  };
+
+  const handleDeleteDraftFromReader = async () => {
+    if (!draftId) return;
+    setIsDraftActionPending(true);
+    try {
+      await deleteDocumentDraftApi(document.id, draftId);
+      toast.success('Rascunho excluído com sucesso.');
+      setIsStaleDialogOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
+      await queryClient.invalidateQueries({ queryKey: ['documents'] });
+      clearDraftQueryParam();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Falha ao excluir o rascunho.'));
+    } finally {
+      setIsDraftActionPending(false);
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 xl:px-10">
+      {/* Banner de Visualização de Rascunho */}
+      {draftId ? (
+        <div
+          role={isDraftError || draftDetails?.is_stale ? 'alert' : 'status'}
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-warning-bg p-4 text-xs text-warning shadow-xs dark:border-amber-500/40"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+            {isDraftLoading ? (
+              <span>Carregando rascunho...</span>
+            ) : isDraftError || !draftDetails ? (
+              <span>Não foi possível carregar este rascunho.</span>
+            ) : draftDetails.is_stale ? (
+              <span>
+                <strong>Rascunho Desatualizado (base v{draftDetails.base_version_number ?? '?'}):</strong>{' '}
+                Há uma versão publicada mais recente (
+                <strong>v{draftDetails.latest_published_version_number ?? currentVersionNum}</strong>
+                ). Atualize o rascunho ou exclua-o antes de publicar.
+              </span>
+            ) : (
+              <span>
+                <strong>Visualizando Rascunho</strong> (baseado na{' '}
+                <strong>v{draftDetails.base_version_number ?? 1}</strong> • por{' '}
+                {draftDetails.author_name}).
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDraftError ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => void refetchDraft()}>
+                Tentar novamente
+              </Button>
+            ) : null}
+            {draftDetails && document.can_edit ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => navigate(`${docEditBasePath}?draftId=${encodeURIComponent(draftId)}`)}
+                className="gap-1.5"
+              >
+                <FileEdit className="h-3.5 w-3.5" />
+                <span>Editar rascunho</span>
+              </Button>
+            ) : null}
+            {draftDetails && document.can_publish ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={isDraftActionPending}
+                onClick={() => void handlePublishDraftFromReader()}
+                className="gap-1.5"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Publicar rascunho</span>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={clearDraftQueryParam}
+              className="gap-1.5"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Versão oficial (v{currentVersionNum})</span>
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {/* Banner de Snapshot Histórico */}
       {historicalSnapshotVersion !== null ? (
         <div
@@ -467,6 +640,18 @@ export function DocumentReaderPage() {
           </aside>
         ) : null}
       </div>
+
+      <StaleDraftDialog
+        open={isStaleDialogOpen}
+        baseVersionNumber={draftDetails?.base_version_number}
+        latestPublishedVersionNumber={
+          draftDetails?.latest_published_version_number ?? currentVersionNum
+        }
+        isSubmitting={isDraftActionPending}
+        onUpdateToLatest={handleRebaseDraftFromReader}
+        onDeleteDraft={handleDeleteDraftFromReader}
+        onClose={() => setIsStaleDialogOpen(false)}
+      />
     </div>
   );
 }

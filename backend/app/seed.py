@@ -5,7 +5,7 @@ from app.models.entities import (
     User, Department, DepartmentMembership, Role, Permission,
     UserRoleAssignment, Category, Document, DocumentVersion,
     Tag, Comment, AuditLog, Media, DocumentPermission,
-    DocumentLock, DocumentEditQueue, DocumentViewer, document_tags, role_permissions,
+    DocumentLock, DocumentEditQueue, DocumentViewer, DocumentDraft, document_tags, role_permissions,
 )
 
 def seed_database():
@@ -15,6 +15,7 @@ def seed_database():
     # Se já existir, limpa dados antigos em ordem segura para FKs (SQLite foreign_keys=ON)
     db.query(AuditLog).delete()
     db.query(DocumentViewer).delete()
+    db.query(DocumentDraft).delete()
     db.query(DocumentEditQueue).delete()
     db.query(DocumentLock).delete()
     db.query(Comment).delete()

@@ -18,7 +18,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import verify_password, create_access_token, decode_access_token
 from app.models.entities import (
-    User, Department, Category, Document, DocumentVersion,
+    User, Department, Category, Document, DocumentVersion, DocumentDraft,
     Comment, Tag, AuditLog, DocumentPermission, UserRoleAssignment, Role, Media,
     DocumentLock, DocumentEditQueue, DocumentViewer, document_tags,
 )
@@ -157,6 +157,20 @@ class SaveDraftRequest(BaseModel):
     content_markdown: str
     change_summary: Optional[str] = "Alteração de rascunho"
     expected_version: Optional[int] = None
+
+
+class CreateOrUpdateDraftRequest(BaseModel):
+    title: Optional[str] = None
+    content_markdown: str
+    change_summary: Optional[str] = None
+    base_version_number: Optional[int] = None
+    status: Optional[str] = "draft"
+
+
+class RebaseDraftRequest(BaseModel):
+    use_latest_content: bool = True
+    content_markdown: Optional[str] = None
+    title: Optional[str] = None
 
 class TransitionRequest(BaseModel):
     target_status: str  # draft, in_review, published, archived
@@ -588,7 +602,22 @@ def list_documents(
         if c:
             query = query.filter(Document.category_id == c.id)
     if status:
-        query = query.filter(Document.status == status)
+        if status in ("draft", "in_review"):
+            draft_doc_ids = [
+                row[0]
+                for row in db.query(DocumentDraft.document_id)
+                .filter(DocumentDraft.status == status)
+                .distinct()
+                .all()
+            ]
+            if draft_doc_ids:
+                query = query.filter(
+                    or_(Document.status == status, Document.id.in_(draft_doc_ids))
+                )
+            else:
+                query = query.filter(Document.status == status)
+        else:
+            query = query.filter(Document.status == status)
 
     all_docs = query.order_by(Document.updated_at.desc()).all()
 
@@ -611,6 +640,28 @@ def list_documents(
         if doc.published_version_id:
             pub_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
         latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+        doc_drafts = [
+            dr
+            for dr in db.query(DocumentDraft)
+            .filter_by(document_id=doc.id)
+            .order_by(DocumentDraft.updated_at.desc())
+            .all()
+            if _can_view_draft(user, doc, dr, db)
+        ]
+        if status == "draft" and doc.status != "draft":
+            if not any(dr.status == "draft" for dr in doc_drafts):
+                continue
+        if status == "in_review" and doc.status != "in_review":
+            if not any(dr.status == "in_review" for dr in doc_drafts):
+                continue
+
+        latest_draft = doc_drafts[0] if doc_drafts else None
+        latest_draft_is_stale = bool(
+            latest_draft
+            and pub_ver
+            and latest_draft.base_version_number is not None
+            and latest_draft.base_version_number < pub_ver.version_number
+        )
 
         can_edit = check_document_access(user, doc, "edit", db)
         can_publish = check_document_access(user, doc, "publish", db)
@@ -627,6 +678,11 @@ def list_documents(
             "category_name": doc.category.name if doc.category else "Sem categoria",
             "published_version_number": pub_ver.version_number if pub_ver else None,
             "latest_version_number": latest_ver.version_number if latest_ver else 1,
+            "has_draft": len(doc_drafts) > 0 or doc.status == "draft",
+            "draft_count": len(doc_drafts),
+            "latest_draft_id": latest_draft.id if latest_draft else None,
+            "latest_draft_base_version_number": latest_draft.base_version_number if latest_draft else None,
+            "latest_draft_is_stale": latest_draft_is_stale,
             "updated_at": doc.updated_at.strftime("%d/%m/%Y %H:%M") if doc.updated_at else "",
             "tags": [t.name for t in doc.tags],
             "can_edit": can_edit,
@@ -691,9 +747,18 @@ def get_document_details(
     latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
     pub_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first() if doc.published_version_id else None
 
-    active_ver = pub_ver if (not can_edit and pub_ver) else (latest_ver or pub_ver)
+    # Por padrão, exibe a versão publicada vigente (ou mais recente se ainda não publicado)
+    active_ver = pub_ver or latest_ver
 
     versions = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).all()
+    drafts = [
+        dr
+        for dr in db.query(DocumentDraft)
+        .filter_by(document_id=doc.id)
+        .order_by(DocumentDraft.updated_at.desc())
+        .all()
+        if _can_view_draft(user, doc, dr, db)
+    ]
     comments = db.query(Comment).filter_by(document_id=doc.id).order_by(Comment.created_at.desc()).all()
 
     return {
@@ -730,6 +795,23 @@ def get_document_details(
             "created_at": v.created_at.strftime("%d/%m/%Y %H:%M"),
             "is_published": v.id == doc.published_version_id
         } for v in versions],
+        "drafts": [{
+            "id": dr.id,
+            "title": dr.title,
+            "status": dr.status,
+            "author_user_id": dr.author_user_id,
+            "author_name": dr.author.display_name if dr.author else "Usuário",
+            "base_version_id": dr.base_version_id,
+            "base_version_number": dr.base_version_number,
+            "latest_published_version_number": pub_ver.version_number if pub_ver else None,
+            "is_stale": bool(
+                pub_ver is not None
+                and dr.base_version_number is not None
+                and dr.base_version_number < pub_ver.version_number
+            ),
+            "change_summary": dr.change_summary,
+            "updated_at": dr.updated_at.strftime("%d/%m/%Y %H:%M") if dr.updated_at else "",
+        } for dr in drafts],
         "comments": [{
             "id": c.id,
             "body": c.body,
@@ -1018,6 +1100,369 @@ def transition_document(
     db.commit()
 
     return {"message": f"Documento alterado para status '{doc.status}'", "status": doc.status}
+
+
+def _can_view_draft(user: User, doc: Document, draft: DocumentDraft, db: Session) -> bool:
+    """
+    Visibilidade estrita de rascunho:
+    - Enquanto status == 'draft': somente o autor do rascunho pode vê-lo.
+    - Quando submetido para revisão ('in_review'): autor + editores/revisores/publicadores do documento.
+    - Leitores comuns nunca veem rascunhos.
+    """
+    if not check_document_access(user, doc, "view", db):
+        return False
+    if draft.author_user_id == user.id:
+        return True
+    if draft.status == "in_review" and (
+        check_document_access(user, doc, "publish", db)
+        or check_document_access(user, doc, "edit", db)
+    ):
+        return True
+    return False
+
+
+def _serialize_draft(db: Session, doc: Document, draft: DocumentDraft) -> dict:
+    pub_ver = (
+        db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+        if doc.published_version_id
+        else None
+    )
+    is_stale = bool(
+        pub_ver is not None
+        and draft.base_version_number is not None
+        and draft.base_version_number < pub_ver.version_number
+    )
+    return {
+        "id": draft.id,
+        "document_id": draft.document_id,
+        "title": draft.title,
+        "content_markdown": draft.content_markdown,
+        "change_summary": draft.change_summary,
+        "status": draft.status,
+        "author_user_id": draft.author_user_id,
+        "author_name": draft.author.display_name if draft.author else "Usuário",
+        "base_version_id": draft.base_version_id,
+        "base_version_number": draft.base_version_number,
+        "latest_published_version_number": pub_ver.version_number if pub_ver else None,
+        "is_stale": is_stale,
+        "created_at": draft.created_at.strftime("%d/%m/%Y %H:%M") if draft.created_at else "",
+        "updated_at": draft.updated_at.strftime("%d/%m/%Y %H:%M") if draft.updated_at else "",
+    }
+
+
+@api_router.get("/documents/{doc_id}/drafts/{draft_id}")
+def get_document_draft(
+    doc_id: str,
+    draft_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc or not check_document_access(user, doc, "view", db):
+        raise HTTPException(status_code=403, detail="Acesso não autorizado")
+    draft = db.query(DocumentDraft).filter_by(id=draft_id, document_id=doc.id).first()
+    if not draft:
+        raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+    if not _can_view_draft(user, doc, draft, db):
+        raise HTTPException(status_code=403, detail="Este rascunho é privado e pertence a outro autor")
+    return _serialize_draft(db, doc, draft)
+
+
+@api_router.post("/documents/{doc_id}/drafts")
+def create_document_draft(
+    doc_id: str,
+    req: CreateOrUpdateDraftRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Sem permissão para criar rascunho")
+
+    base_ver = None
+    if req.base_version_number is not None:
+        base_ver = (
+            db.query(DocumentVersion)
+            .filter_by(document_id=doc.id, version_number=req.base_version_number)
+            .first()
+        )
+    elif doc.published_version_id:
+        base_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+    else:
+        base_ver = (
+            db.query(DocumentVersion)
+            .filter_by(document_id=doc.id)
+            .order_by(DocumentVersion.version_number.desc())
+            .first()
+        )
+
+    draft_status = req.status if req.status in ("draft", "in_review") else "draft"
+    draft = DocumentDraft(
+        document_id=doc.id,
+        author_user_id=user.id,
+        base_version_id=base_ver.id if base_ver else None,
+        base_version_number=base_ver.version_number if base_ver else None,
+        title=req.title or (base_ver.title_snapshot if base_ver else doc.title),
+        content_markdown=req.content_markdown,
+        change_summary=req.change_summary or "Rascunho de trabalho",
+        status=draft_status,
+    )
+    db.add(draft)
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="DRAFT_CREATE",
+            target_type="document",
+            target_id=doc.id,
+            details={"draft_id": draft.id, "base_version_number": draft.base_version_number},
+        )
+    )
+    db.commit()
+    db.refresh(draft)
+    return _serialize_draft(db, doc, draft)
+
+
+@api_router.put("/documents/{doc_id}/drafts/{draft_id}")
+def update_document_draft(
+    doc_id: str,
+    draft_id: str,
+    req: CreateOrUpdateDraftRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Sem permissão para editar este rascunho")
+
+    draft = db.query(DocumentDraft).filter_by(id=draft_id, document_id=doc.id).first()
+    if not draft:
+        raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+    if draft.status == "draft" and draft.author_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Somente o autor pode editar este rascunho privado")
+
+    if req.title:
+        draft.title = req.title
+    draft.content_markdown = req.content_markdown
+    if req.change_summary is not None:
+        draft.change_summary = req.change_summary
+    if req.status in ("draft", "in_review"):
+        draft.status = req.status
+    draft.updated_at = datetime.now(timezone.utc)
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="DRAFT_SAVE",
+            target_type="document",
+            target_id=doc.id,
+            details={"draft_id": draft.id, "status": draft.status},
+        )
+    )
+    db.commit()
+    db.refresh(draft)
+    return _serialize_draft(db, doc, draft)
+
+
+@api_router.post("/documents/{doc_id}/drafts/{draft_id}/rebase")
+def rebase_document_draft(
+    doc_id: str,
+    draft_id: str,
+    req: RebaseDraftRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Sem permissão para atualizar este rascunho")
+
+    draft = db.query(DocumentDraft).filter_by(id=draft_id, document_id=doc.id).first()
+    if not draft:
+        raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+    if draft.status == "draft" and draft.author_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Somente o autor pode atualizar este rascunho privado")
+
+    pub_ver = (
+        db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+        if doc.published_version_id
+        else db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
+    )
+    if not pub_ver:
+        raise HTTPException(status_code=400, detail="Documento sem versão publicada para atualizar")
+
+    draft.base_version_id = pub_ver.id
+    draft.base_version_number = pub_ver.version_number
+    if req.use_latest_content:
+        draft.content_markdown = pub_ver.content_markdown
+        draft.title = pub_ver.title_snapshot
+    else:
+        if req.content_markdown is not None:
+            draft.content_markdown = req.content_markdown
+        if req.title:
+            draft.title = req.title
+    draft.updated_at = datetime.now(timezone.utc)
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="DRAFT_REBASE",
+            target_type="document",
+            target_id=doc.id,
+            details={"draft_id": draft.id, "new_base_version": pub_ver.version_number},
+        )
+    )
+    db.commit()
+    db.refresh(draft)
+    return _serialize_draft(db, doc, draft)
+
+
+@api_router.post("/documents/{doc_id}/drafts/{draft_id}/publish")
+def publish_document_draft(
+    doc_id: str,
+    draft_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "publish", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para publicar este documento")
+
+    draft = db.query(DocumentDraft).filter_by(id=draft_id, document_id=doc.id).first()
+    if not draft:
+        raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+    if draft.status == "draft" and draft.author_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Este rascunho privado ainda não foi submetido para revisão")
+
+    now = datetime.now(timezone.utc)
+    active_lock = _cleanup_expired_lock(db, doc.id, now)
+    if active_lock and active_lock.user_id != user.id:
+        raise HTTPException(
+            status_code=423,
+            detail=_build_lock_status_payload(db, doc.id, user, now, lock=active_lock),
+        )
+
+    pub_ver = (
+        db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+        if doc.published_version_id
+        else None
+    )
+    if (
+        pub_ver is not None
+        and draft.base_version_number is not None
+        and draft.base_version_number < pub_ver.version_number
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "STALE_DRAFT",
+                "message": (
+                    f"Este rascunho foi criado a partir da versão v{draft.base_version_number}, "
+                    f"mas já existe uma versão publicada mais recente (v{pub_ver.version_number})."
+                ),
+                "base_version_number": draft.base_version_number,
+                "latest_published_version_number": pub_ver.version_number,
+                "draft_id": draft.id,
+            },
+        )
+
+    latest_ver = (
+        db.query(DocumentVersion)
+        .filter_by(document_id=doc.id)
+        .order_by(DocumentVersion.version_number.desc())
+        .first()
+    )
+    next_ver_num = (latest_ver.version_number + 1) if latest_ver else 1
+
+    doc.title = draft.title
+    new_ver = DocumentVersion(
+        document_id=doc.id,
+        version_number=next_ver_num,
+        title_snapshot=draft.title,
+        content_markdown=draft.content_markdown,
+        change_summary=draft.change_summary or f"Publicação do rascunho (v{next_ver_num})",
+        created_by=user.id,
+    )
+    db.add(new_ver)
+    db.flush()
+
+    doc.published_version_id = new_ver.id
+    doc.status = "published"
+    doc.updated_at = now
+
+    # Atualiza âncoras de comentários não resolvidos
+    anchored_comments = (
+        db.query(Comment)
+        .filter(
+            Comment.document_id == doc.id,
+            Comment.is_resolved == False,  # noqa: E712
+            Comment.anchor_data.isnot(None),
+        )
+        .all()
+    )
+    for c in anchored_comments:
+        quote = c.anchor_data.get("quote") if isinstance(c.anchor_data, dict) else None
+        if isinstance(quote, str) and quote.strip():
+            c.is_anchor_outdated = quote.strip() not in draft.content_markdown
+
+    db.delete(draft)
+    db.query(DocumentLock).filter_by(document_id=doc.id, user_id=user.id).delete()
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="DOCUMENT_PUBLISH",
+            target_type="document",
+            target_id=doc.id,
+            details={"version_published": next_ver_num, "from_draft_id": draft_id},
+        )
+    )
+    db.commit()
+
+    return {
+        "message": f"Versão v{next_ver_num} publicada com sucesso!",
+        "version_number": next_ver_num,
+        "status": doc.status,
+    }
+
+
+@api_router.delete("/documents/{doc_id}/drafts/{draft_id}")
+def delete_document_draft(
+    doc_id: str,
+    draft_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Sem permissão para excluir rascunho")
+
+    draft = db.query(DocumentDraft).filter_by(id=draft_id, document_id=doc.id).first()
+    if not draft:
+        raise HTTPException(status_code=404, detail="Rascunho não encontrado")
+    if draft.status == "draft" and draft.author_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Somente o autor pode excluir este rascunho privado")
+
+    draft_title = draft.title
+    db.delete(draft)
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="DRAFT_DISCARD",
+            target_type="document",
+            target_id=doc.id,
+            details={"draft_id": draft_id, "title": draft_title},
+        )
+    )
+    db.commit()
+    return {"message": "Rascunho excluído com sucesso.", "draft_id": draft_id}
 
 
 LOCK_TTL_SECONDS = 300
@@ -1319,6 +1764,7 @@ def _collect_and_delete_document(doc: Document, user: User, db: Session, now: da
     db.query(DocumentViewer).filter_by(document_id=doc_id).delete()
     db.query(DocumentEditQueue).filter_by(document_id=doc_id).delete()
     db.query(DocumentLock).filter_by(document_id=doc_id).delete()
+    db.query(DocumentDraft).filter_by(document_id=doc_id).delete()
     db.query(Comment).filter_by(document_id=doc_id).delete()
     db.query(Media).filter_by(document_id=doc_id).delete()
     db.query(DocumentPermission).filter_by(document_id=doc_id).delete()

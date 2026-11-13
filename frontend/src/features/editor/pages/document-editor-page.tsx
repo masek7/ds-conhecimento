@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEditor, EditorContent } from '@tiptap/react';
 import {
@@ -28,6 +28,13 @@ import { useShell } from '@/features/shell/context/shell-context';
 import {
   fetchDocumentDetailsApi,
   fetchDocumentLookupApi,
+  fetchHistoricalVersionApi,
+  fetchDocumentDraftApi,
+  createDocumentDraftApi,
+  updateDocumentDraftApi,
+  rebaseDocumentDraftApi,
+  publishDocumentDraftApi,
+  deleteDocumentDraftApi,
   saveDocumentDraftApi,
   transitionDocumentApi,
   acquireDocumentLockApi,
@@ -41,6 +48,7 @@ import {
   type DocumentLockStatus,
 } from '@/features/documents/api/documents-api';
 import { DocumentLockDialog } from '@/features/documents/components/document-lock-dialog';
+import { StaleDraftDialog } from '@/features/documents/components/stale-draft-dialog';
 import {
   createCorporateEditorExtensions,
   parseMarkdownToAst,
@@ -56,9 +64,15 @@ export type EditorMode = 'visual' | 'markdown' | 'split';
 export function DocumentEditorPage() {
   const params = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const toast = useToast();
   const { user } = useAuth();
+
+  const draftIdParam = searchParams.get('draftId');
+  const versionParamRaw = searchParams.get('version');
+  const requestedVersionNum =
+    versionParamRaw && !Number.isNaN(Number(versionParamRaw)) ? Number(versionParamRaw) : null;
   const {
     setActiveDocument,
     editorSaveDraftTrigger,
@@ -80,6 +94,13 @@ export function DocumentEditorPage() {
   const [hasActiveLock, setHasActiveLock] = React.useState(false);
   const [isLockDialogOpen, setIsLockDialogOpen] = React.useState(false);
   const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
+  const [staleDraftState, setStaleDraftState] = React.useState<{
+    open: boolean;
+    draftId: string | null;
+    baseVersionNumber?: number | null;
+    latestPublishedVersionNumber?: number | null;
+  }>({ open: false, draftId: null });
+  const [isHandlingStale, setIsHandlingStale] = React.useState(false);
   const [isUploadingMedia, setIsUploadingMedia] = React.useState(false);
   const mediaInputRef = React.useRef<HTMLInputElement | null>(null);
   const handleMediaUploadRef = React.useRef<(file: File) => Promise<void>>(async () => {});
@@ -111,12 +132,48 @@ export function DocumentEditorPage() {
     staleTime: 1000 * 30,
   });
 
-  // Sincroniza documento ativo no ShellContext
+  // Consulta rascunho específico se ?draftId=... estiver na URL
+  const { data: loadedDraft } = useQuery({
+    queryKey: ['document', user?.id ?? 'anonymous', document?.id, 'draft', draftIdParam],
+    queryFn: ({ signal }) => {
+      if (!document?.id || !draftIdParam) {
+        throw new Error('Rascunho não especificado.');
+      }
+      return fetchDocumentDraftApi(document.id, draftIdParam, signal);
+    },
+    enabled: Boolean(document?.id && draftIdParam),
+  });
+
+  // Consulta versão específica se ?version=N estiver na URL (e sem draftId)
+  const { data: loadedTargetVersion } = useQuery({
+    queryKey: ['document', user?.id ?? 'anonymous', document?.id, 'version', requestedVersionNum],
+    queryFn: ({ signal }) => {
+      if (!document?.id || requestedVersionNum === null) {
+        throw new Error('Versão não especificada.');
+      }
+      return fetchHistoricalVersionApi(document.id, requestedVersionNum, signal);
+    },
+    enabled: Boolean(document?.id && !draftIdParam && requestedVersionNum !== null),
+  });
+
+  // Sincroniza documento ativo no ShellContext e carrega conteúdo do rascunho/versão alvo
   React.useEffect(() => {
     if (document) {
       setActiveDocument(document);
-      const initialMd = document.current_version?.content_markdown ?? '';
+      const initialMd = loadedDraft
+        ? loadedDraft.content_markdown
+        : loadedTargetVersion
+          ? loadedTargetVersion.content_markdown
+          : (document.current_version?.content_markdown ?? '');
       setMarkdownContent(initialMd);
+      if (loadedDraft?.change_summary) {
+        setChangeSummary(loadedDraft.change_summary);
+      }
+      const editLabel = loadedDraft
+        ? `Editando Rascunho (base v${loadedDraft.base_version_number ?? 1})`
+        : requestedVersionNum !== null
+          ? `Editando a partir da v${requestedVersionNum}`
+          : 'Editando';
       setCustomBreadcrumbs([
         { label: 'Acervo', href: '/' },
         { label: document.department.name, href: `/departments/${document.department.slug}` },
@@ -124,14 +181,21 @@ export function DocumentEditorPage() {
           label: document.slug,
           href: `/documents/${document.department.slug}/${document.slug}`,
         },
-        { label: 'Editando' },
+        { label: editLabel },
       ]);
     }
     return () => {
       setActiveDocument(null);
       setCustomBreadcrumbs(null);
     };
-  }, [document, setActiveDocument, setCustomBreadcrumbs]);
+  }, [
+    document,
+    loadedDraft,
+    loadedTargetVersion,
+    requestedVersionNum,
+    setActiveDocument,
+    setCustomBreadcrumbs,
+  ]);
 
   // Controle de Lock exclusivo no SQLite (aquisição na entrada + liberação ao sair)
   React.useEffect(() => {
@@ -277,17 +341,22 @@ export function DocumentEditorPage() {
     },
   });
 
-  // Atualiza o conteúdo do Tiptap quando o documento terminar de carregar
+  // Atualiza o conteúdo do Tiptap quando o documento, rascunho ou versão alvo terminar de carregar
   React.useEffect(() => {
-    if (editor && document?.current_version?.content_markdown && !editor.isDestroyed) {
+    const targetMarkdown = loadedDraft
+      ? loadedDraft.content_markdown
+      : loadedTargetVersion
+        ? loadedTargetVersion.content_markdown
+        : document?.current_version?.content_markdown;
+    if (editor && targetMarkdown !== undefined && !editor.isDestroyed) {
       try {
-        const ast = parseMarkdownToAst(document.current_version.content_markdown);
+        const ast = parseMarkdownToAst(targetMarkdown);
         editor.commands.setContent(ast, { emitUpdate: false });
       } catch (err) {
         console.warn('Erro ao popular editor com AST:', err);
       }
     }
-  }, [editor, document]);
+  }, [editor, document, loadedDraft, loadedTargetVersion]);
 
   // Alternância de modos mantendo sincronia bidirecional
   const handleModeChange = (newMode: EditorMode) => {
@@ -455,10 +524,10 @@ export function DocumentEditorPage() {
     return markdownContent;
   }, [mode, editor, markdownContent]);
 
-  // Salvar Rascunho
+  // Salvar Rascunho (isolado das versões publicadas)
   const handleSaveDraft = React.useCallback(async () => {
     if (!document || !document.can_edit || isSavingDraft) return;
-    if (!hasActiveLock) {
+    if (!draftIdParam && !hasActiveLock) {
       setIsLockDialogOpen(true);
       toast.warning(
         'Edição bloqueada',
@@ -470,13 +539,30 @@ export function DocumentEditorPage() {
     setSaveFeedback(null);
 
     const contentToSave = getCurrentMarkdown();
+    const baseVerNum =
+      loadedDraft?.base_version_number ??
+      requestedVersionNum ??
+      document.current_version?.version_number;
 
     try {
-      await saveDocumentDraftApi(document.id, {
-        content_markdown: contentToSave,
-        change_summary: changeSummary.trim() || 'Rascunho salvo no editor',
-        expected_version: document.current_version?.version_number,
-      });
+      if (draftIdParam) {
+        await updateDocumentDraftApi(document.id, draftIdParam, {
+          title: document.title,
+          content_markdown: contentToSave,
+          change_summary: changeSummary.trim() || 'Rascunho salvo no editor',
+        });
+      } else {
+        const created = await createDocumentDraftApi(document.id, {
+          title: document.title,
+          content_markdown: contentToSave,
+          change_summary: changeSummary.trim() || 'Rascunho salvo no editor',
+          base_version_number: baseVerNum,
+        });
+        const next = new URLSearchParams(searchParams);
+        next.set('draftId', created.id);
+        next.delete('version');
+        setSearchParams(next, { replace: true });
+      }
 
       await queryClient.invalidateQueries({ queryKey: ['document'] });
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
@@ -484,7 +570,7 @@ export function DocumentEditorPage() {
       setSaveFeedback('Rascunho salvo com sucesso!');
       toast.success(
         'Rascunho salvo',
-        `Nova versão de trabalho registrada para "${document.title}".`
+        `Rascunho registrado separadamente para "${document.title}".`
       );
       setTimeout(() => setSaveFeedback(null), 3000);
     } catch (err) {
@@ -496,9 +582,22 @@ export function DocumentEditorPage() {
     } finally {
       setIsSavingDraft(false);
     }
-  }, [document, isSavingDraft, hasActiveLock, getCurrentMarkdown, changeSummary, queryClient, toast]);
+  }, [
+    document,
+    isSavingDraft,
+    draftIdParam,
+    hasActiveLock,
+    getCurrentMarkdown,
+    loadedDraft?.base_version_number,
+    requestedVersionNum,
+    changeSummary,
+    searchParams,
+    setSearchParams,
+    queryClient,
+    toast,
+  ]);
 
-  // Publicar Versão
+  // Publicar Versão (via portão atômico de rascunho com detecção de base desatualizada)
   const handlePublish = React.useCallback(async () => {
     if (!document || isPublishing) return;
     if (!document.can_publish) {
@@ -511,19 +610,31 @@ export function DocumentEditorPage() {
 
     setIsPublishing(true);
     const contentToSave = getCurrentMarkdown();
+    const baseVerNum =
+      loadedDraft?.base_version_number ??
+      requestedVersionNum ??
+      document.current_version?.version_number;
+
+    let activeDraftId = draftIdParam;
 
     try {
-      // 1. Salva rascunho antes
-      await saveDocumentDraftApi(document.id, {
-        content_markdown: contentToSave,
-        change_summary: changeSummary.trim() || 'Atualização para publicação',
-        expected_version: document.current_version?.version_number,
-      });
+      if (activeDraftId) {
+        await updateDocumentDraftApi(document.id, activeDraftId, {
+          title: document.title,
+          content_markdown: contentToSave,
+          change_summary: changeSummary.trim() || 'Atualização para publicação',
+        });
+      } else {
+        const created = await createDocumentDraftApi(document.id, {
+          title: document.title,
+          content_markdown: contentToSave,
+          change_summary: changeSummary.trim() || 'Atualização para publicação',
+          base_version_number: baseVerNum,
+        });
+        activeDraftId = created.id;
+      }
 
-      // 2. Transiciona para publicado
-      await transitionDocumentApi(document.id, {
-        target_status: 'published',
-      });
+      await publishDocumentDraftApi(document.id, activeDraftId);
 
       await queryClient.invalidateQueries({ queryKey: ['navigation', 'tree'] });
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
@@ -535,6 +646,33 @@ export function DocumentEditorPage() {
       );
       navigate(`/documents/${document.department.slug}/${document.slug}`);
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.payload &&
+        typeof err.payload === 'object' &&
+        (err.payload as { code?: string }).code === 'STALE_DRAFT'
+      ) {
+        const stalePayload = err.payload as {
+          draft_id?: string;
+          base_version_number?: number;
+          latest_published_version_number?: number;
+        };
+        const resolvedDraftId = stalePayload.draft_id ?? activeDraftId;
+        if (resolvedDraftId && !draftIdParam) {
+          const next = new URLSearchParams(searchParams);
+          next.set('draftId', resolvedDraftId);
+          next.delete('version');
+          setSearchParams(next, { replace: true });
+        }
+        setStaleDraftState({
+          open: true,
+          draftId: resolvedDraftId,
+          baseVersionNumber: stalePayload.base_version_number ?? baseVerNum,
+          latestPublishedVersionNumber: stalePayload.latest_published_version_number,
+        });
+        return;
+      }
       console.error(err);
       toast.error(
         'Falha ao publicar versão',
@@ -543,7 +681,65 @@ export function DocumentEditorPage() {
     } finally {
       setIsPublishing(false);
     }
-  }, [document, isPublishing, getCurrentMarkdown, changeSummary, queryClient, navigate, toast]);
+  }, [
+    document,
+    isPublishing,
+    getCurrentMarkdown,
+    loadedDraft?.base_version_number,
+    requestedVersionNum,
+    draftIdParam,
+    changeSummary,
+    searchParams,
+    setSearchParams,
+    queryClient,
+    navigate,
+    toast,
+  ]);
+
+  const handleUpdateStaleDraftToLatest = React.useCallback(async () => {
+    if (!document || !staleDraftState.draftId) return;
+    setIsHandlingStale(true);
+    try {
+      const rebased = await rebaseDocumentDraftApi(document.id, staleDraftState.draftId, true);
+      setMarkdownContent(rebased.content_markdown);
+      if (editor) {
+        editor.commands.setContent(parseMarkdownToAst(rebased.content_markdown));
+      }
+      setStaleDraftState({ open: false, draftId: null });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
+      toast.success(
+        'Rascunho atualizado',
+        `Conteúdo recarregado a partir da versão publicada v${rebased.base_version_number ?? 'mais recente'}.`
+      );
+    } catch (err) {
+      toast.error(
+        'Falha ao atualizar rascunho',
+        getApiErrorMessage(err, 'Não foi possível atualizar o rascunho.')
+      );
+    } finally {
+      setIsHandlingStale(false);
+    }
+  }, [document, staleDraftState.draftId, editor, queryClient, toast]);
+
+  const handleDeleteStaleDraft = React.useCallback(async () => {
+    if (!document || !staleDraftState.draftId) return;
+    setIsHandlingStale(true);
+    try {
+      await deleteDocumentDraftApi(document.id, staleDraftState.draftId);
+      setStaleDraftState({ open: false, draftId: null });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
+      await queryClient.invalidateQueries({ queryKey: ['documents'] });
+      toast.success('Rascunho excluído', 'O rascunho desatualizado foi descartado.');
+      navigate(`/documents/${document.department.slug}/${document.slug}`);
+    } catch (err) {
+      toast.error(
+        'Falha ao excluir rascunho',
+        getApiErrorMessage(err, 'Não foi possível excluir o rascunho.')
+      );
+    } finally {
+      setIsHandlingStale(false);
+    }
+  }, [document, staleDraftState.draftId, queryClient, toast, navigate]);
 
   // Submeter para Revisão
   const handleSubmitReview = async () => {
@@ -960,6 +1156,16 @@ export function DocumentEditorPage() {
         onLeaveQueue={handleLeaveQueue}
         onAcquireNow={handleAcquireNow}
         onReturnToReader={handleReturnToReader}
+      />
+
+      <StaleDraftDialog
+        open={staleDraftState.open}
+        baseVersionNumber={staleDraftState.baseVersionNumber}
+        latestPublishedVersionNumber={staleDraftState.latestPublishedVersionNumber}
+        isSubmitting={isHandlingStale}
+        onUpdateToLatest={handleUpdateStaleDraftToLatest}
+        onDeleteDraft={handleDeleteStaleDraft}
+        onClose={() => setStaleDraftState({ open: false, draftId: null })}
       />
     </div>
   );
