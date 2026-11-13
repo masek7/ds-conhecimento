@@ -20,6 +20,8 @@ import {
   fetchDocumentDetailsApi,
   fetchDocumentLookupApi,
   fetchHistoricalVersionApi,
+  registerDocumentPresenceApi,
+  removeDocumentPresenceKeepalive,
   type DocumentDetails,
 } from '@/features/documents/api/documents-api';
 import { renderMarkdownToHtml } from '@/features/editor/config/markdown-engine';
@@ -114,6 +116,28 @@ export function DocumentReaderPage() {
       setCustomBreadcrumbs(null);
     };
   }, [document, setActiveDocument, setCustomBreadcrumbs]);
+
+  // Presença ativa de leitura: impede exclusão enquanto o manual estiver aberto
+  React.useEffect(() => {
+    if (!document?.id) return;
+    const docId = document.id;
+    void registerDocumentPresenceApi(docId).catch(() => {});
+
+    const interval = window.setInterval(() => {
+      void registerDocumentPresenceApi(docId).catch(() => {});
+    }, 25_000);
+
+    const handlePageHide = () => {
+      removeDocumentPresenceKeepalive(docId);
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', handlePageHide);
+      removeDocumentPresenceKeepalive(docId);
+    };
+  }, [document?.id]);
 
   // Conteúdo Markdown atual ou histórico
   const rawMarkdown = React.useMemo(() => {

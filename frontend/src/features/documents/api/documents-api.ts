@@ -18,6 +18,7 @@ export interface CatalogDocument {
   tags: string[];
   can_edit: boolean;
   can_publish: boolean;
+  can_delete?: boolean;
 }
 
 export interface DocumentVersionSummary {
@@ -88,6 +89,7 @@ export interface DocumentDetails {
   tags: string[];
   can_edit: boolean;
   can_publish: boolean;
+  can_delete?: boolean;
 }
 
 export interface VersionSnapshot {
@@ -309,6 +311,36 @@ export async function leaveDocumentEditQueueApi(docId: string): Promise<Document
 
 export async function getDocumentLockStatusApi(docId: string): Promise<DocumentLockStatus> {
   return apiClient.get<DocumentLockStatus>(`/api/documents/${docId}/lock/status`);
+}
+
+export async function registerDocumentPresenceApi(
+  docId: string
+): Promise<{ active: boolean; document_id: string }> {
+  return apiClient.post<{ active: boolean; document_id: string }>(
+    `/api/documents/${docId}/presence`
+  );
+}
+
+export function removeDocumentPresenceKeepalive(docId: string): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+  void fetch(`/api/documents/${docId}/presence`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    keepalive: true,
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  }).catch(() => {});
+}
+
+export async function batchDeleteDocumentsApi(documentIds: string[]): Promise<{
+  deleted_count: number;
+  deleted_ids: string[];
+  message: string;
+}> {
+  return apiClient.post<{
+    deleted_count: number;
+    deleted_ids: string[];
+    message: string;
+  }>('/api/documents/batch-delete', { document_ids: documentIds });
 }
 
 export function useDocumentsQuery(params?: {

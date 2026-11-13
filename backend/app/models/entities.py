@@ -279,3 +279,14 @@ class DocumentEditQueue(Base):
     __table_args__ = (
         UniqueConstraint("document_id", "user_id", name="uq_edit_queue_doc_user"),
     )
+
+
+class DocumentViewer(Base):
+    __tablename__ = "document_viewers"
+
+    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+    document = relationship("Document")
+    user = relationship("User")

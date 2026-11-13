@@ -20,7 +20,7 @@ from app.core.security import verify_password, create_access_token, decode_acces
 from app.models.entities import (
     User, Department, Category, Document, DocumentVersion,
     Comment, Tag, AuditLog, DocumentPermission, UserRoleAssignment, Role, Media,
-    DocumentLock, DocumentEditQueue,
+    DocumentLock, DocumentEditQueue, DocumentViewer, document_tags,
 )
 from app.modules.permissions.service import check_document_access, get_user_effective_permissions
 from app.modules.importer.service import (
@@ -614,6 +614,7 @@ def list_documents(
 
         can_edit = check_document_access(user, doc, "edit", db)
         can_publish = check_document_access(user, doc, "publish", db)
+        can_delete = check_document_access(user, doc, "delete", db)
 
         filtered.append({
             "id": doc.id,
@@ -629,7 +630,8 @@ def list_documents(
             "updated_at": doc.updated_at.strftime("%d/%m/%Y %H:%M") if doc.updated_at else "",
             "tags": [t.name for t in doc.tags],
             "can_edit": can_edit,
-            "can_publish": can_publish
+            "can_publish": can_publish,
+            "can_delete": can_delete,
         })
 
     return filtered
@@ -1219,6 +1221,174 @@ def get_document_lock_status(
     lock = _cleanup_expired_lock(db, doc.id, now)
     db.commit()
     return _build_lock_status_payload(db, doc.id, user, now, lock=lock)
+
+
+VIEWER_TTL_SECONDS = 60
+
+
+class BatchDeleteDocumentsRequest(BaseModel):
+    document_ids: List[str]
+
+
+def _cleanup_expired_viewers(db: Session, doc_id: str, now: datetime) -> List[DocumentViewer]:
+    viewers = db.query(DocumentViewer).filter_by(document_id=doc_id).all()
+    active: List[DocumentViewer] = []
+    for v in viewers:
+        if _ensure_utc(v.expires_at) <= now:
+            db.delete(v)
+        else:
+            active.append(v)
+    db.flush()
+    return active
+
+
+@api_router.post("/documents/{doc_id}/presence")
+def register_document_presence(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "view", db):
+        raise HTTPException(status_code=403, detail="Acesso não autorizado")
+
+    now = datetime.now(timezone.utc)
+    _cleanup_expired_viewers(db, doc.id, now)
+    viewer = db.query(DocumentViewer).filter_by(document_id=doc.id, user_id=user.id).first()
+    expires = now + timedelta(seconds=VIEWER_TTL_SECONDS)
+    if viewer:
+        viewer.expires_at = expires
+    else:
+        db.add(DocumentViewer(document_id=doc.id, user_id=user.id, expires_at=expires))
+    db.commit()
+    return {"active": True, "document_id": doc.id, "expires_at": expires.isoformat()}
+
+
+@api_router.delete("/documents/{doc_id}/presence")
+def remove_document_presence(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    db.query(DocumentViewer).filter_by(document_id=doc_id, user_id=user.id).delete()
+    db.commit()
+    return {"active": False, "document_id": doc_id}
+
+
+def _collect_and_delete_document(doc: Document, user: User, db: Session, now: datetime) -> List[Path]:
+    if not check_document_access(user, doc, "delete", db):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Você não tem permissão para excluir o manual '{doc.title}'.",
+        )
+
+    active_lock = _cleanup_expired_lock(db, doc.id, now)
+    if active_lock:
+        holder = db.query(User).filter_by(id=active_lock.user_id).first()
+        holder_name = holder.display_name if holder else "outro usuário"
+        raise HTTPException(
+            status_code=423,
+            detail=f"O manual '{doc.title}' está sendo editado por {holder_name} e não pode ser excluído.",
+        )
+
+    active_viewers = _cleanup_expired_viewers(db, doc.id, now)
+    other_viewers = [v for v in active_viewers if v.user_id != user.id]
+    if other_viewers:
+        viewer_user = db.query(User).filter_by(id=other_viewers[0].user_id).first()
+        viewer_name = viewer_user.display_name if viewer_user else "outro usuário"
+        raise HTTPException(
+            status_code=423,
+            detail=f"O manual '{doc.title}' está aberto em leitura por {viewer_name} e não pode ser excluído.",
+        )
+
+    files_to_unlink: List[Path] = []
+    media_rows = db.query(Media).filter_by(document_id=doc.id).all()
+    for m in media_rows:
+        if m.storage_key:
+            files_to_unlink.append(STORAGE_MEDIA_DIR / m.storage_key)
+            files_to_unlink.append(STORAGE_ORIGINALS_DIR / m.storage_key)
+
+    doc_title = doc.title
+    doc_slug = doc.slug
+    doc_id = doc.id
+
+    doc.published_version_id = None
+    db.flush()
+    db.query(DocumentViewer).filter_by(document_id=doc_id).delete()
+    db.query(DocumentEditQueue).filter_by(document_id=doc_id).delete()
+    db.query(DocumentLock).filter_by(document_id=doc_id).delete()
+    db.query(Comment).filter_by(document_id=doc_id).delete()
+    db.query(Media).filter_by(document_id=doc_id).delete()
+    db.query(DocumentPermission).filter_by(document_id=doc_id).delete()
+    db.execute(document_tags.delete().where(document_tags.c.document_id == doc_id))
+    db.query(DocumentVersion).filter_by(document_id=doc_id).delete()
+    db.delete(doc)
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="DOCUMENT_DELETE",
+            target_type="document",
+            target_id=doc_id,
+            details={"title": doc_title, "slug": doc_slug},
+        )
+    )
+    return files_to_unlink
+
+
+@api_router.post("/documents/batch-delete")
+def batch_delete_documents(
+    req: BatchDeleteDocumentsRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    unique_ids = list(dict.fromkeys([d.strip() for d in req.document_ids if d and d.strip()]))
+    if not unique_ids:
+        raise HTTPException(status_code=400, detail="Selecione ao menos um manual para exclusão.")
+
+    now = datetime.now(timezone.utc)
+    files_to_unlink: List[Path] = []
+    deleted_titles: List[str] = []
+
+    for doc_id in unique_ids:
+        doc = db.query(Document).filter_by(id=doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Documento '{doc_id}' não encontrado.")
+        deleted_titles.append(doc.title)
+        files_to_unlink.extend(_collect_and_delete_document(doc, user, db, now))
+
+    db.commit()
+    for p in files_to_unlink:
+        if p.exists():
+            p.unlink(missing_ok=True)
+
+    return {
+        "deleted_count": len(unique_ids),
+        "deleted_ids": unique_ids,
+        "message": f"{len(unique_ids)} manual(is) excluído(s) com sucesso.",
+    }
+
+
+@api_router.delete("/documents/{doc_id}")
+def delete_single_document(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+    now = datetime.now(timezone.utc)
+    files_to_unlink = _collect_and_delete_document(doc, user, db, now)
+    db.commit()
+    for p in files_to_unlink:
+        if p.exists():
+            p.unlink(missing_ok=True)
+
+    return {"deleted": True, "document_id": doc_id, "message": "Manual excluído com sucesso."}
 
 @api_router.post("/documents/{doc_id}/comments")
 def add_comment(

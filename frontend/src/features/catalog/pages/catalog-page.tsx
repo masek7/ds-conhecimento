@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Link, useParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   Building2,
@@ -9,6 +10,9 @@ import {
   RefreshCw,
   Search,
   X,
+  Trash2,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -18,11 +22,17 @@ import {
   ErrorState,
   EmptyState,
 } from '@/components/layout/state-views';
+import { useToast } from '@/components/ui/toast';
+import { getApiErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/features/auth/context/auth-context';
 import { useShell } from '@/features/shell/context/shell-context';
 import { useSystemHealthQuery } from '@/features/shell/api/health-api';
 import { useNavigationTreeQuery } from '@/features/navigation/api/navigation-api';
-import { useDocumentsQuery } from '@/features/documents/api/documents-api';
+import {
+  useDocumentsQuery,
+  batchDeleteDocumentsApi,
+} from '@/features/documents/api/documents-api';
+import { DeleteDocumentsDialog } from '@/features/documents/components/delete-documents-dialog';
 import { getDocumentStatusMeta } from '@/features/documents/utils/document-status';
 import { cn } from '@/lib/utils';
 
@@ -47,6 +57,8 @@ export function CatalogPage({
   initialPreviewState = 'normal',
 }: CatalogPageProps = {}) {
   const { deptSlug, catSlug } = useParams();
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const { user } = useAuth();
   const { catalogLayout } = useShell();
 
@@ -55,6 +67,10 @@ export function CatalogPage({
   const [statusFilter, setStatusFilter] = React.useState('all');
   const [searchQuery, setSearchQuery] = React.useState('');
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
+  const [isSelectionMode, setIsSelectionMode] = React.useState(false);
+  const [selectedDocIds, setSelectedDocIds] = React.useState<Set<string>>(() => new Set());
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
+  const [isDeletingDocs, setIsDeletingDocs] = React.useState(false);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -89,6 +105,69 @@ export function CatalogPage({
     () => (Array.isArray(documents) ? documents : []),
     [documents]
   );
+
+  const deletableDocs = React.useMemo(
+    () => effectiveDocs.filter((d) => d.can_delete ?? d.can_publish),
+    [effectiveDocs]
+  );
+  const canDeleteAny = deletableDocs.length > 0;
+  const selectedDocs = React.useMemo(
+    () => deletableDocs.filter((d) => selectedDocIds.has(d.id)),
+    [deletableDocs, selectedDocIds]
+  );
+
+  React.useEffect(() => {
+    setIsSelectionMode(false);
+    setSelectedDocIds(new Set());
+  }, [deptSlug, catSlug]);
+
+  const toggleDocSelection = (docId: string) => {
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) {
+        next.delete(docId);
+      } else {
+        next.add(docId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = () => {
+    if (selectedDocs.length === deletableDocs.length) {
+      setSelectedDocIds(new Set());
+    } else {
+      setSelectedDocIds(new Set(deletableDocs.map((d) => d.id)));
+    }
+  };
+
+  const handleExitSelectionMode = () => {
+    setIsSelectionMode(false);
+    setSelectedDocIds(new Set());
+  };
+
+  const handleConfirmDelete = async () => {
+    if (selectedDocs.length === 0) return;
+    setIsDeletingDocs(true);
+    try {
+      const res = await batchDeleteDocumentsApi(selectedDocs.map((d) => d.id));
+      toast.success('Manuais excluídos', res.message);
+      setIsDeleteDialogOpen(false);
+      handleExitSelectionMode();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['documents'] }),
+        queryClient.invalidateQueries({ queryKey: ['navigation'] }),
+        queryClient.invalidateQueries({ queryKey: ['document'] }),
+      ]);
+    } catch (err) {
+      toast.error(
+        'Não foi possível excluir',
+        getApiErrorMessage(err, 'Verifique se algum manual está aberto por outro usuário.')
+      );
+    } finally {
+      setIsDeletingDocs(false);
+    }
+  };
 
   const pageTitle = React.useMemo(() => {
     if (!deptSlug && !catSlug) {
@@ -214,31 +293,94 @@ export function CatalogPage({
               ))}
             </div>
 
-            <div className="relative w-full sm:w-72 lg:w-80">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
-              <Input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtrar nesta lista..."
-                aria-label="Filtrar documentos nesta lista"
-                className="h-8 pr-7 pl-8 text-xs"
-              />
-              {searchQuery ? (
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="relative flex-1 sm:w-72 lg:w-80">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                <Input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filtrar nesta lista..."
+                  aria-label="Filtrar documentos nesta lista"
+                  className="h-8 pr-7 pl-8 text-xs"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Limpar busca do catálogo"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setDebouncedSearch('');
+                    }}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:text-ink"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : null}
+              </div>
+
+              {canDeleteAny ? (
                 <button
                   type="button"
-                  aria-label="Limpar busca do catálogo"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setDebouncedSearch('');
-                  }}
-                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:text-ink"
+                  aria-label="Selecionar manuais para excluir"
+                  title={isSelectionMode ? 'Cancelar seleção de exclusão' : 'Excluir manuais'}
+                  aria-pressed={isSelectionMode}
+                  onClick={() =>
+                    isSelectionMode ? handleExitSelectionMode() : setIsSelectionMode(true)
+                  }
+                  className={cn(
+                    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors',
+                    isSelectionMode
+                      ? 'border-rose-400 bg-rose-100 text-rose-600 dark:border-rose-500/60 dark:bg-rose-500/20 dark:text-rose-300'
+                      : 'border-rose-200 bg-rose-50/70 text-rose-500 hover:bg-rose-100 hover:text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-500/20'
+                  )}
                 >
-                  <X className="h-3 w-3" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               ) : null}
             </div>
           </div>
+
+          {isSelectionMode ? (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2.5 text-xs dark:border-rose-500/30 dark:bg-rose-500/10">
+              <div className="flex items-center gap-3">
+                <span className="font-semibold text-ink">
+                  {selectedDocs.length} manual(is) selecionado(s)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleSelectAll}
+                  className="font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                >
+                  {selectedDocs.length === deletableDocs.length
+                    ? 'Desmarcar todos'
+                    : 'Selecionar todos'}
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExitSelectionMode}
+                  className="h-7 text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={selectedDocs.length === 0}
+                  onClick={() => setIsDeleteDialogOpen(true)}
+                  className="h-7 gap-1.5 text-xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Excluir selecionados ({selectedDocs.length})</span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           {/* Conteúdo Principal do Acervo */}
           {isDocsLoading ? (
@@ -284,36 +426,72 @@ export function CatalogPage({
                     ? `v${doc.published_version_number}`
                     : `v${doc.latest_version_number}`;
                   const statusMeta = getDocumentStatusMeta(doc.status);
-                  return (
-                    <li key={doc.id}>
-                      <Link
-                        to={docRoute}
-                        className="grid grid-cols-12 items-center gap-2 px-4 py-3 text-sm transition-colors hover:bg-surface-secondary/70"
-                      >
-                        <div className="col-span-6 flex min-w-0 items-center gap-2.5 sm:col-span-6">
+                  const canDeleteDoc = Boolean(doc.can_delete ?? doc.can_publish);
+                  const isSelected = selectedDocIds.has(doc.id);
+
+                  const rowContent = (
+                    <>
+                      <div className="col-span-6 flex min-w-0 items-center gap-2.5 sm:col-span-6">
+                        {isSelectionMode ? (
+                          isSelected ? (
+                            <CheckSquare className="h-4 w-4 shrink-0 text-rose-500" />
+                          ) : (
+                            <Square className="h-4 w-4 shrink-0 text-ink-muted" />
+                          )
+                        ) : (
                           <FileText className="h-4 w-4 shrink-0 text-ink-secondary" />
-                          <div className="flex min-w-0 flex-col">
-                            <span className="truncate font-semibold text-ink">{doc.title}</span>
-                            <span className="truncate font-mono text-[11px] text-ink-muted">
-                              {doc.slug}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="hidden truncate text-xs text-ink-secondary sm:col-span-3 sm:block">
-                          <span>{doc.department_name}</span>
-                          {doc.category_name ? (
-                            <span className="text-ink-muted"> • {doc.category_name}</span>
-                          ) : null}
-                        </div>
-                        <div className="hidden text-center sm:col-span-1 sm:block">
-                          <span className="rounded bg-surface-tertiary px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
-                            {ver}
+                        )}
+                        <div className="flex min-w-0 flex-col text-left">
+                          <span className="truncate font-semibold text-ink">{doc.title}</span>
+                          <span className="truncate font-mono text-[11px] text-ink-muted">
+                            {doc.slug}
                           </span>
                         </div>
-                        <div className="col-span-6 flex justify-end sm:col-span-2">
-                          <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
-                        </div>
-                      </Link>
+                      </div>
+                      <div className="hidden truncate text-left text-xs text-ink-secondary sm:col-span-3 sm:block">
+                        <span>{doc.department_name}</span>
+                        {doc.category_name ? (
+                          <span className="text-ink-muted"> • {doc.category_name}</span>
+                        ) : null}
+                      </div>
+                      <div className="hidden text-center sm:col-span-1 sm:block">
+                        <span className="rounded bg-surface-tertiary px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+                          {ver}
+                        </span>
+                      </div>
+                      <div className="col-span-6 flex justify-end sm:col-span-2">
+                        <Badge variant={statusMeta.badgeVariant}>{statusMeta.label}</Badge>
+                      </div>
+                    </>
+                  );
+
+                  return (
+                    <li key={doc.id}>
+                      {isSelectionMode ? (
+                        <button
+                          type="button"
+                          disabled={!canDeleteDoc}
+                          onClick={() => toggleDocSelection(doc.id)}
+                          aria-pressed={isSelected}
+                          aria-label={`Selecionar manual ${doc.title}`}
+                          className={`grid w-full grid-cols-12 items-center gap-2 px-4 py-3 text-sm transition-colors ${
+                            !canDeleteDoc
+                              ? 'cursor-not-allowed opacity-50'
+                              : isSelected
+                                ? 'bg-rose-500/10 hover:bg-rose-500/15'
+                                : 'hover:bg-surface-secondary/70'
+                          }`}
+                        >
+                          {rowContent}
+                        </button>
+                      ) : (
+                        <Link
+                          to={docRoute}
+                          className="grid grid-cols-12 items-center gap-2 px-4 py-3 text-sm transition-colors hover:bg-surface-secondary/70"
+                        >
+                          {rowContent}
+                        </Link>
+                      )}
                     </li>
                   );
                 })}
@@ -331,16 +509,23 @@ export function CatalogPage({
                   ? `v${doc.published_version_number}`
                   : `v${doc.latest_version_number}`;
                 const statusMeta = getDocumentStatusMeta(doc.status);
-                return (
-                  <Link
-                    key={doc.id}
-                    to={docRoute}
-                    className="group flex min-w-0 flex-col justify-between rounded-xl border border-border-default bg-surface p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
-                  >
-                    <div className="min-w-0">
+                const canDeleteDoc = Boolean(doc.can_delete ?? doc.can_publish);
+                const isSelected = selectedDocIds.has(doc.id);
+
+                const cardContent = (
+                  <>
+                    <div className="min-w-0 text-left">
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                          <FolderKanban className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                          {isSelectionMode ? (
+                            isSelected ? (
+                              <CheckSquare className="h-4 w-4 shrink-0 text-rose-500" />
+                            ) : (
+                              <Square className="h-4 w-4 shrink-0 text-ink-muted" />
+                            )
+                          ) : (
+                            <FolderKanban className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                          )}
                           <span className="truncate">{doc.category_name || doc.department_name}</span>
                         </span>
                         <Badge variant={statusMeta.badgeVariant} className="shrink-0">
@@ -369,6 +554,38 @@ export function CatalogPage({
                         <span className="shrink-0 font-mono font-semibold text-ink">{ver}</span>
                       </div>
                     </div>
+                  </>
+                );
+
+                if (isSelectionMode) {
+                  return (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      disabled={!canDeleteDoc}
+                      onClick={() => toggleDocSelection(doc.id)}
+                      aria-pressed={isSelected}
+                      aria-label={`Selecionar manual ${doc.title}`}
+                      className={`group flex min-w-0 flex-col justify-between rounded-xl border p-5 shadow-xs transition-all ${
+                        !canDeleteDoc
+                          ? 'cursor-not-allowed border-border-default bg-surface opacity-50'
+                          : isSelected
+                            ? 'border-rose-500/60 bg-rose-500/10 ring-1 ring-rose-500/30'
+                            : 'border-border-default bg-surface hover:border-rose-400/50 hover:shadow-md'
+                      }`}
+                    >
+                      {cardContent}
+                    </button>
+                  );
+                }
+
+                return (
+                  <Link
+                    key={doc.id}
+                    to={docRoute}
+                    className="group flex min-w-0 flex-col justify-between rounded-xl border border-border-default bg-surface p-5 shadow-xs transition-all hover:border-border-focus hover:shadow-md"
+                  >
+                    {cardContent}
                   </Link>
                 );
               })}
@@ -399,6 +616,14 @@ export function CatalogPage({
           </div>
         </>
       )}
+
+      <DeleteDocumentsDialog
+        open={isDeleteDialogOpen}
+        documents={selectedDocs}
+        isDeleting={isDeletingDocs}
+        onConfirm={handleConfirmDelete}
+        onClose={() => setIsDeleteDialogOpen(false)}
+      />
     </div>
   );
 }
