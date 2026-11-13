@@ -57,8 +57,14 @@ Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
 
-# Temporary scratch & agents artifacts
+# Temporary scratch, local rules & agents artifacts
 scratch/
 brain/
 .agents/
 logo-design-skill/
+brand-identity-ds/
+LocalLow/
+**/LocalLow/
+playwright-report/
+test-results/
+frontend/AGENTS.md

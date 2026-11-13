@@ -1,7 +1,14 @@
 # Arquitetura
 
 **Projeto:** Sistema de Gestão de Manuais Corporativos  
-**Status:** Proposta consolidada para início do MVP
+**Status:** Arquitetura consolidada (MVP operacional em FastAPI + React 19)
+
+> [!NOTE]
+> **Notas de Implementação Atual (MVP vs. Especificação Inicial):**
+> - **Banco de dados e schema:** O MVP opera por padrão com **SQLite** via `SQLAlchemy 2.0` (`Base.metadata.create_all` + `seed.py`), mantendo compatibilidade de ORM para migração futura para PostgreSQL + Alembic.
+> - **Conversão DOCX:** Implementada em Python com **`mammoth` + `python-docx`** (sem depender de binário externo Pandoc no runtime).
+> - **Frontend oficial:** Implementado em `frontend/` (**React 19 + TypeScript + Vite 8 + Tailwind CSS + TanStack Query v5 + Tiptap `3.33` + `@tiptap/markdown`**), servido a partir de `frontend/dist` pelo FastAPI (`backend/app/static/` permanece apenas como fallback legado).
+> - **Testes:** `56` testes em `Pytest` (`backend/tests/`) e `110` testes em `Vitest` (`frontend/src/`).
 
 ## 1. Objetivo arquitetural
 

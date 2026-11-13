@@ -1,9 +1,9 @@
 # Contexto do Projeto — Sistema Interno de Manuais e Procedimentos
 
-> Documento de contexto para uso por outros agentes de IA durante análise, planejamento e implementação do projeto.
+> Documento de contexto para uso por engenheiros e agentes de IA durante análise, planejamento e manutenção do projeto.
 >
 > **Idioma padrão:** português do Brasil.  
-> **Status:** MVP funcional completo, testado (TDD com 39/39 testes aprovados) e containerizado com Docker. Fases 1 a 5 concluídas: Autenticação/RBAC, Navegação/Editor/Workflow, Exportação PDF, Docker e Busca Global Full-Text / Spotlight Command Palette.
+> **Status:** Plataforma consolidada e containerizada (`FastAPI + React 19 + TypeScript + Vite 8 + Tailwind CSS + TanStack Query v5 + Tiptap 3`), com **166 testes automatizados aprovados** (`110` testes Vitest no frontend em `16` arquivos e `56` testes Pytest no backend em `10` arquivos). Inclui Autenticação/RBAC + proteção anti-CSRF, Navegação/Catálogo, Editor WYSIWYG/Markdown, Workflow Editorial, Importação DOCX, Exportação PDF, Busca Global Spotlight, Governança/CSV e Modo Dark.
 
 ## 1. Visão geral
 
@@ -412,12 +412,17 @@ O desenvolvimento seguiu rigorosamente a ordem sequencial estipulada e a políti
 - Endpoint `/api/documents/{dept_slug}/{doc_slug}/export/pdf` e botão integrado na barra de leitura.
 
 ### 12.4 Opção B — Containerização Docker & Infraestrutura (Concluída)
-- Imagem `Dockerfile` multi-stage otimizada com Python 3.13-slim e uv.
-- Orquestração `docker-compose.yml` montando volumes persistentes para SQLite e `/storage`.
+- Imagem `Dockerfile` multi-stage (`Node 22-alpine` compilando `frontend/dist` + `Python 3.12-slim` + `uv`).
+- Orquestração `docker-compose.yml` montando volumes persistentes para banco SQLite (`/app/data/manuais.db`) e storage (`/app/data/storage`).
 - Endpoint de monitoramento de integridade `/api/health`.
 
-### 12.5 Garantia de Qualidade & Não-Quebra de Código (TDD)
-- Suíte automatizada com 30 testes formais de aceitação (`pytest -p no:cacheprovider backend/tests/`), todos **100% aprovados**.
+### 12.5 Migração Frontend React 19, Tema Dark & Consolidação (Concluída)
+- SPA moderna em `frontend/` (React 19, TypeScript, Vite 8, Tailwind CSS, TanStack Query v5, Tiptap `3.33` + `@tiptap/markdown`), preservando `backend/app/static/` apenas como fallback legado.
+- Catálogo Slite/Linear, Árvore em Cascata RBAC, Spotlight (`Ctrl+K`) com sanitização estrita (`SafeSnippet`), notificações institucionais por Toast (`useToast`) e Tema Dark grafite neutro estilo VS Code (`#1e1e1e` / `#191a1b` / `#252526` / `#d4d4d4`).
+
+### 12.6 Garantia de Qualidade & Não-Quebra de Código
+- **Backend:** `56` testes aprovados em `10` módulos (`backend\.venv\Scripts\pytest.exe -p no:cacheprovider backend\tests\`).
+- **Frontend:** `110` testes aprovados em `16` arquivos (`npm --prefix frontend test -- --run`) e build verificado (`tsc --noEmit` + `vite build`).
 
 ## 13. Orientações para outros agentes de IA
 
