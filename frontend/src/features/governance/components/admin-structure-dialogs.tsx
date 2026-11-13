@@ -92,7 +92,7 @@ export function AdminDepartmentDialog({
       aria-modal="true"
       aria-labelledby="admin-dept-dialog-title"
     >
-      <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="flex w-full max-w-md flex-col rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-primary/10 text-brand-primary">
@@ -252,7 +252,7 @@ export function AdminCategoryDialog({
       aria-modal="true"
       aria-labelledby="admin-cat-dialog-title"
     >
-      <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="flex w-full max-w-md flex-col rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-primary/10 text-brand-primary">
