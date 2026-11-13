@@ -191,6 +191,8 @@ describe('Etapa 3 — Modais (Novo Procedimento, Importação DOCX e Publicaçã
   });
 
   it('ImportDocxDialog valida extensão .docx, executa pipeline upload -> prévia -> confirmação e fecha com Escape', async () => {
+    let confirmedBody: Record<string, unknown> | null = null;
+
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -223,22 +225,43 @@ describe('Etapa 3 — Modais (Novo Procedimento, Importação DOCX e Publicaçã
           return Promise.resolve(
             new Response(
               JSON.stringify({
-                temp_file_id: 'tmp-123',
+                file_token: 'tok-123',
                 original_filename: 'procedimento.docx',
-                extracted_title: 'Procedimento Extraído',
+                sha256: 'abc123',
+                size_bytes: 2048,
+                suggested_title: 'Procedimento Extraído',
                 suggested_slug: 'POP-TI-DOCX-01',
-                markdown_preview: '# Procedimento Extraído\n\nTexto convertido.',
-                media_count: 2,
+                markdown: '# Procedimento Extraído\n\nTexto convertido.',
+                warnings: [],
+                extracted_images: [
+                  {
+                    id: 'img-1',
+                    filename: 'img-1.png',
+                    mime_type: 'image/png',
+                    size_bytes: 512,
+                    sha256: 'h1',
+                  },
+                  {
+                    id: 'img-2',
+                    filename: 'img-2.png',
+                    mime_type: 'image/png',
+                    size_bytes: 512,
+                    sha256: 'h2',
+                  },
+                ],
               }),
               { status: 200, headers: { 'content-type': 'application/json' } }
             )
           );
         }
         if (url.includes('/api/imports/docx-confirm') && init?.method === 'POST') {
+          confirmedBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
           return Promise.resolve(
             new Response(
               JSON.stringify({
-                id: '55',
+                message: 'Manual importado com sucesso como rascunho!',
+                document_id: '55',
+                title: 'Procedimento Extraído',
                 slug: 'POP-TI-DOCX-01',
                 department_slug: 'ti',
               }),
@@ -274,9 +297,18 @@ describe('Etapa 3 — Modais (Novo Procedimento, Importação DOCX e Publicaçã
     expect(await screen.findByText(/2 imagens extraídas/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue('Procedimento Extraído')).toBeInTheDocument();
     expect(screen.getByDisplayValue('POP-TI-DOCX-01')).toBeInTheDocument();
+    expect(screen.getByText(/Texto convertido\./i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Criar Rascunho para Revisão/i }));
     expect(await screen.findByTestId('editor-route')).toBeInTheDocument();
+    expect(confirmedBody).toEqual({
+      file_token: 'tok-123',
+      title: 'Procedimento Extraído',
+      slug: 'POP-TI-DOCX-01',
+      department_id: '1',
+      category_id: null,
+      content_markdown: '# Procedimento Extraído\n\nTexto convertido.',
+    });
 
     // Reabre e testa Escape
     fireEvent.click(screen.getByRole('button', { name: 'Abrir Importar DOCX' }));

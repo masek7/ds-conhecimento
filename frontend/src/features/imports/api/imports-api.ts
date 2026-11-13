@@ -1,20 +1,42 @@
 import { apiClient } from '@/lib/api-client';
 
+export interface ExtractedDocxImage {
+  id: string;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+}
+
 export interface DocxUploadResponse {
-  temp_file_id: string;
+  file_token: string;
   original_filename: string;
-  extracted_title: string;
+  sha256: string;
+  size_bytes: number;
+  markdown: string;
+  warnings: string[];
+  suggested_title: string;
   suggested_slug: string;
-  markdown_preview: string;
-  media_count: number;
+  extracted_images: ExtractedDocxImage[];
 }
 
 export interface DocxConfirmPayload {
-  temp_file_id: string;
+  file_token: string;
+  title: string;
+  slug: string;
   department_id: string;
   category_id?: string | null;
-  target_slug: string;
-  target_title: string;
+  content_markdown: string;
+  change_summary?: string;
+  tags?: string[];
+}
+
+export interface DocxConfirmResponse {
+  message: string;
+  document_id: string;
+  title: string;
+  slug: string;
+  department_slug: string;
 }
 
 export async function uploadDocxApi(file: File): Promise<DocxUploadResponse> {
@@ -24,13 +46,8 @@ export async function uploadDocxApi(file: File): Promise<DocxUploadResponse> {
   return apiClient.post<DocxUploadResponse>('/api/imports/docx-upload', formData);
 }
 
-export async function confirmDocxApi(payload: DocxConfirmPayload): Promise<{
-  id: string;
-  slug: string;
-  department_slug: string;
-}> {
-  return apiClient.post<{ id: string; slug: string; department_slug: string }>(
-    '/api/imports/docx-confirm',
-    payload
-  );
+export async function confirmDocxApi(
+  payload: DocxConfirmPayload
+): Promise<DocxConfirmResponse> {
+  return apiClient.post<DocxConfirmResponse>('/api/imports/docx-confirm', payload);
 }

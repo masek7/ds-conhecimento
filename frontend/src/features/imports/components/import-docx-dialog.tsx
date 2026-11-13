@@ -82,7 +82,7 @@ export function ImportDocxDialog() {
     try {
       const res = await uploadDocxApi(file);
       setUploadResult(res);
-      setTargetTitle(res.extracted_title || file.name.replace(/\.docx$/i, ''));
+      setTargetTitle(res.suggested_title || file.name.replace(/\.docx$/i, ''));
       setTargetSlug(res.suggested_slug || 'POP-DOCX-001');
     } catch (err: unknown) {
       setErrorMsg(getApiErrorMessage(err, 'Falha ao processar arquivo DOCX.'));
@@ -104,11 +104,12 @@ export function ImportDocxDialog() {
 
     try {
       const created = await confirmDocxApi({
-        temp_file_id: uploadResult.temp_file_id,
+        file_token: uploadResult.file_token,
+        title: targetTitle.trim(),
+        slug: targetSlug.trim(),
         department_id: selectedDeptId,
         category_id: categoryId || null,
-        target_slug: targetSlug.trim(),
-        target_title: targetTitle.trim(),
+        content_markdown: uploadResult.markdown ?? '',
       });
 
       await queryClient.invalidateQueries({ queryKey: ['navigation', 'tree'] });
@@ -135,7 +136,7 @@ export function ImportDocxDialog() {
         if (e.target === e.currentTarget) closeImportDocx();
       }}
     >
-      <div className="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border-default bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-tertiary text-ink">
@@ -158,7 +159,7 @@ export function ImportDocxDialog() {
           </button>
         </div>
 
-        <form onSubmit={handleConfirm} className="space-y-4 px-6 py-5">
+        <form onSubmit={handleConfirm} className="space-y-4 overflow-y-auto px-6 py-5">
           {errorMsg ? (
             <div className="rounded-lg border border-danger-border bg-danger-bg p-3 text-xs text-danger font-medium">
               {errorMsg}
@@ -205,7 +206,7 @@ export function ImportDocxDialog() {
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-emerald-700" />
                   <span>
-                    Arquivo <strong>{selectedFile?.name}</strong> processado ({uploadResult.media_count} imagens extraídas).
+                    Arquivo <strong>{selectedFile?.name}</strong> processado ({uploadResult.extracted_images?.length ?? 0} imagens extraídas).
                   </span>
                 </div>
                 <button
@@ -213,6 +214,7 @@ export function ImportDocxDialog() {
                   onClick={() => {
                     setUploadResult(null);
                     setSelectedFile(null);
+                    setErrorMsg(null);
                   }}
                   className="font-semibold text-emerald-800 hover:underline"
                 >
@@ -287,8 +289,10 @@ export function ImportDocxDialog() {
                 <label className="block text-xs font-semibold text-ink mb-1.5">
                   Prévia do Conteúdo Markdown
                 </label>
-                <pre className="max-h-36 overflow-y-auto rounded-lg border border-border-default bg-surface-secondary/50 p-2.5 font-mono text-[11px] text-ink-secondary whitespace-pre-wrap">
-                  {uploadResult.markdown_preview}
+                <pre className="min-h-20 max-h-40 overflow-y-auto rounded-lg border border-border-default bg-surface-secondary/50 p-2.5 font-mono text-[11px] text-ink-secondary whitespace-pre-wrap">
+                  {uploadResult.markdown?.trim()
+                    ? uploadResult.markdown
+                    : '(Nenhum conteúdo textual convertido para Markdown.)'}
                 </pre>
               </div>
             </div>

@@ -97,6 +97,19 @@ export async function apiRequest<T>(
       const errorJson = await response.json();
       if (typeof errorJson?.detail === 'string') {
         detail = errorJson.detail;
+      } else if (Array.isArray(errorJson?.detail) && errorJson.detail.length > 0) {
+        const messages = errorJson.detail
+          .map((item: { loc?: unknown[]; msg?: unknown }) => {
+            const field = Array.isArray(item?.loc)
+              ? String(item.loc[item.loc.length - 1] ?? '')
+              : '';
+            const msg = typeof item?.msg === 'string' ? item.msg : '';
+            return field && msg ? `${field}: ${msg}` : msg;
+          })
+          .filter(Boolean);
+        if (messages.length > 0) {
+          detail = messages.join('; ');
+        }
       }
     } catch {
       // ignora erro de parse JSON em respostas vazias

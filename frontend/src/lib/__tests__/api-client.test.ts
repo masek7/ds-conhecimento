@@ -98,4 +98,27 @@ describe('Cliente HTTP Seguro (api-client.ts)', () => {
       detail: 'Permissão insuficiente (RBAC).',
     } satisfies Partial<ApiError>);
   });
+
+  it('formata lista de erros de validação (HTTP 422 Pydantic) no detail de ApiError', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          detail: [
+            { loc: ['body', 'file_token'], msg: 'Field required' },
+            { loc: ['body', 'content_markdown'], msg: 'Field required' },
+          ],
+        }),
+        {
+          status: 422,
+          headers: { 'content-type': 'application/json' },
+        }
+      )
+    );
+
+    await expect(apiRequest('/api/imports/docx-confirm', { method: 'POST', body: {} })).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 422,
+      detail: 'file_token: Field required; content_markdown: Field required',
+    } satisfies Partial<ApiError>);
+  });
 });
