@@ -18,6 +18,7 @@ export interface SelectProps {
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
+  size?: 'default' | 'sm';
 }
 
 /**
@@ -35,6 +36,7 @@ export function Select({
   disabled = false,
   className,
   ariaLabel,
+  size = 'default',
 }: SelectProps) {
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -80,14 +82,17 @@ export function Select({
         disabled={disabled}
         onClick={() => !disabled && setOpen((prev) => !prev)}
         className={cn(
-          'ds-control flex w-full items-center justify-between gap-2 text-left text-sm transition-colors',
+          'ds-control flex w-full items-center justify-between gap-1.5 text-left transition-colors',
+          size === 'sm' ? 'h-8 min-h-0 px-2.5 py-1 text-xs' : 'text-sm',
           open && 'border-border-focus ring-2 ring-zinc-400/20'
         )}
       >
         <span className="flex min-w-0 items-center gap-2">
           {selectedOption ? (
             <>
-              <span className="shrink-0 font-medium text-ink">{selectedOption.label}</span>
+              <span className={cn('font-medium text-ink', size === 'sm' ? 'truncate' : 'shrink-0')}>
+                {selectedOption.label}
+              </span>
               {selectedOption.badge ? (
                 <span className="shrink-0 whitespace-nowrap rounded bg-surface-tertiary px-2 py-0.5 text-xs font-medium text-ink-secondary">
                   {selectedOption.badge}

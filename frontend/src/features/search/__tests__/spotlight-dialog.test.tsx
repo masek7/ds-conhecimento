@@ -122,7 +122,7 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Busca Global de Manuais' });
     expect(dialog).toBeInTheDocument();
 
-    const input = screen.getByRole('combobox');
+    const input = screen.getByRole('combobox', { name: /Buscar manuais, procedimentos e POPs/i });
     fireEvent.keyDown(input, { key: 'Escape' });
 
     expect(screen.queryByRole('dialog', { name: 'Busca Global de Manuais' })).toBeNull();
@@ -183,7 +183,9 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     renderSpotlight();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
 
-    const input = await screen.findByRole('combobox');
+    const input = await screen.findByRole('combobox', {
+      name: /Buscar manuais, procedimentos e POPs/i,
+    });
     fireEvent.change(input, { target: { value: 'antigo' } });
 
     await act(async () => {
@@ -263,9 +265,13 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     renderSpotlight();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
 
-    await screen.findByRole('button', { name: 'Recursos Humanos' });
-    fireEvent.click(screen.getByRole('button', { name: 'Recursos Humanos' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Arquivado' }));
+    const deptSelect = await screen.findByRole('combobox', { name: 'Filtrar por departamento' });
+    fireEvent.click(deptSelect);
+    fireEvent.click(await screen.findByRole('option', { name: 'Recursos Humanos' }));
+
+    const statusSelect = screen.getByRole('combobox', { name: 'Filtrar por status' });
+    fireEvent.click(statusSelect);
+    fireEvent.click(await screen.findByRole('option', { name: 'Arquivado' }));
 
     expect(await screen.findByTestId('spotlight-error')).toBeInTheDocument();
     expect(screen.queryByTestId('spotlight-empty')).toBeNull();
@@ -280,7 +286,8 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     );
 
     // Testa estado vazio legítimo
-    fireEvent.click(screen.getByRole('button', { name: 'Rascunho' }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Filtrar por status' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Rascunho' }));
     expect(await screen.findByTestId('spotlight-empty')).toBeInTheDocument();
   });
 
@@ -331,7 +338,9 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     renderSpotlight();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
 
-    const input = await screen.findByRole('combobox');
+    const input = await screen.findByRole('combobox', {
+      name: /Buscar manuais, procedimentos e POPs/i,
+    });
     fireEvent.change(input, { target: { value: 'alerta' } });
 
     expect(await screen.findByText('POP-ERP-001: Fechamento Contábil')).toBeInTheDocument();
@@ -396,7 +405,9 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     renderSpotlight();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
 
-    const input = await screen.findByRole('combobox');
+    const input = await screen.findByRole('combobox', {
+      name: /Buscar manuais, procedimentos e POPs/i,
+    });
     fireEvent.change(input, { target: { value: 'pop' } });
 
     const listbox = await screen.findByRole('listbox', { name: 'Resultados da busca' });
@@ -477,7 +488,9 @@ describe('Etapa 2D — Consolidação do Spotlight (Busca Global)', () => {
     renderSpotlight();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
 
-    const input = await screen.findByRole('combobox');
+    const input = await screen.findByRole('combobox', {
+      name: /Buscar manuais, procedimentos e POPs/i,
+    });
     fireEvent.change(input, { target: { value: 'pop' } });
     await screen.findByRole('listbox');
 

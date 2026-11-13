@@ -21,6 +21,7 @@ import { SafeSnippet } from '@/features/search/utils/safe-snippet';
 import { getDocumentStatusMeta } from '@/features/documents/utils/document-status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
 const SPOTLIGHT_STATUS_OPTIONS = [
@@ -164,7 +165,7 @@ export function SpotlightDialog() {
     >
       <div
         onKeyDown={handleKeyDown}
-        className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+        className="flex w-full max-w-2xl flex-col overflow-visible rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150"
       >
         {/* Barra de Pesquisa */}
         <div className="relative flex items-center border-b border-border-default px-4">
@@ -200,60 +201,40 @@ export function SpotlightDialog() {
         </div>
 
         {/* Filtros por Departamento e Status */}
-        <div className="space-y-1.5 border-b border-border-subtle bg-surface-secondary/40 px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border-subtle bg-surface-secondary/40 px-4 py-2">
           {departments && departments.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por departamento">
-              <span className="text-[11px] font-semibold text-ink-muted">Departamento:</span>
-              <button
-                type="button"
-                aria-pressed={selectedDept === ''}
-                onClick={() => setSelectedDept('')}
-                className={cn(
-                  'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
-                  selectedDept === ''
-                    ? 'bg-brand text-brand-fg'
-                    : 'bg-surface text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
-                )}
-              >
-                Todos os Departamentos
-              </button>
-              {departments.map((dept) => (
-                <button
-                  key={dept.slug}
-                  type="button"
-                  aria-pressed={selectedDept === dept.slug}
-                  onClick={() => setSelectedDept(dept.slug)}
-                  className={cn(
-                    'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
-                    selectedDept === dept.slug
-                      ? 'bg-brand text-brand-fg'
-                      : 'bg-surface text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
-                  )}
-                >
-                  {dept.name}
-                </button>
-              ))}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-ink-muted">Departamento:</span>
+              <Select
+                size="sm"
+                ariaLabel="Filtrar por departamento"
+                value={selectedDept}
+                onChange={setSelectedDept}
+                className="w-auto min-w-[165px] max-w-[210px]"
+                options={[
+                  { value: '', label: 'Todos os Departamentos' },
+                  ...departments.map((dept) => ({
+                    value: dept.slug,
+                    label: dept.name,
+                  })),
+                ]}
+              />
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por status">
-            <span className="text-[11px] font-semibold text-ink-muted">Status:</span>
-            {SPOTLIGHT_STATUS_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={selectedStatus === opt.id}
-                onClick={() => setSelectedStatus(opt.id)}
-                className={cn(
-                  'rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors',
-                  selectedStatus === opt.id
-                    ? 'bg-brand text-brand-fg'
-                    : 'bg-surface text-ink-secondary hover:bg-surface-tertiary hover:text-ink'
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium text-ink-muted">Status:</span>
+            <Select
+              size="sm"
+              ariaLabel="Filtrar por status"
+              value={selectedStatus}
+              onChange={setSelectedStatus}
+              className="w-auto min-w-[125px] max-w-[155px]"
+              options={SPOTLIGHT_STATUS_OPTIONS.map((opt) => ({
+                value: opt.id,
+                label: opt.label,
+              }))}
+            />
           </div>
         </div>
 
