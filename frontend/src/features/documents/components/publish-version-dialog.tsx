@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle, X, ShieldCheck } from 'lucide-react';
 import { useShell } from '@/features/shell/context/shell-context';
 import { transitionDocumentApi } from '@/features/documents/api/documents-api';
+import { getApiErrorMessage } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 
 export function PublishVersionDialog() {
@@ -20,11 +21,18 @@ export function PublishVersionDialog() {
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (isPublishDialogOpen) {
-      setSummary('');
-      setErrorMsg(null);
-    }
-  }, [isPublishDialogOpen]);
+    if (!isPublishDialogOpen) return;
+    setSummary('');
+    setErrorMsg(null);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closePublishDialog();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPublishDialogOpen, closePublishDialog]);
 
   if (!isPublishDialogOpen || !activeDocument) return null;
 
@@ -43,16 +51,13 @@ export function PublishVersionDialog() {
 
       await queryClient.invalidateQueries({ queryKey: ['navigation', 'tree'] });
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
-      await queryClient.invalidateQueries({
-        queryKey: ['document', activeDocument.department.slug, activeDocument.slug],
-      });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
 
       closePublishDialog();
       // Redireciona para o leitor do documento publicado
       navigate(`/documents/${activeDocument.department.slug}/${activeDocument.slug}`);
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { detail?: string } }; message?: string };
-      setErrorMsg(error.response?.data?.detail || error.message || 'Falha ao publicar versão.');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao publicar versão.'));
     } finally {
       setIsSubmitting(false);
     }

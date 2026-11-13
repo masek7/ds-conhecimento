@@ -9,6 +9,7 @@ import {
   confirmDocxApi,
   type DocxUploadResponse,
 } from '@/features/imports/api/imports-api';
+import { getApiErrorMessage } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -42,16 +43,24 @@ export function ImportDocxDialog() {
     }
   }, [isImportDocxOpen, departments, selectedDeptId]);
 
-  // Reseta ao abrir
+  // Reseta ao abrir e fecha com Escape
   React.useEffect(() => {
-    if (isImportDocxOpen) {
-      setSelectedFile(null);
-      setUploadResult(null);
-      setTargetTitle('');
-      setTargetSlug('');
-      setErrorMsg(null);
-    }
-  }, [isImportDocxOpen]);
+    if (!isImportDocxOpen) return;
+    setSelectedFile(null);
+    setUploadResult(null);
+    setTargetTitle('');
+    setTargetSlug('');
+    setCategoryId('');
+    setErrorMsg(null);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeImportDocx();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isImportDocxOpen, closeImportDocx]);
 
   const handleDeptChange = (deptId: string) => {
     setSelectedDeptId(deptId);
@@ -76,8 +85,7 @@ export function ImportDocxDialog() {
       setTargetTitle(res.extracted_title || file.name.replace(/\.docx$/i, ''));
       setTargetSlug(res.suggested_slug || 'POP-DOCX-001');
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { detail?: string } }; message?: string };
-      setErrorMsg(error.response?.data?.detail || error.message || 'Falha ao processar arquivo DOCX.');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao processar arquivo DOCX.'));
       setSelectedFile(null);
     } finally {
       setIsUploading(false);
@@ -109,8 +117,7 @@ export function ImportDocxDialog() {
       closeImportDocx();
       navigate(`/documents/${created.department_slug}/${created.slug}/edit`);
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { detail?: string } }; message?: string };
-      setErrorMsg(error.response?.data?.detail || error.message || 'Falha ao confirmar importação.');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao confirmar importação.'));
     } finally {
       setIsConfirming(false);
     }

@@ -6,6 +6,7 @@ import {
   addDocumentCommentApi,
   resolveDocumentCommentApi,
 } from '@/features/documents/api/documents-api';
+import { getApiErrorMessage } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -17,6 +18,21 @@ export function CommentsDrawer() {
   const [newCommentBody, setNewCommentBody] = React.useState('');
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [resolvingId, setResolvingId] = React.useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const closeBtnRef = React.useRef<HTMLButtonElement | null>(null);
+
+  React.useEffect(() => {
+    if (!isCommentsDrawerOpen) return;
+    setErrorMsg(null);
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeCommentsDrawer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCommentsDrawerOpen, closeCommentsDrawer]);
 
   if (!isCommentsDrawerOpen || !activeDocument) return null;
 
@@ -27,6 +43,7 @@ export function CommentsDrawer() {
     if (!newCommentBody.trim() || !activeDocument.id) return;
 
     setIsSubmitting(true);
+    setErrorMsg(null);
     try {
       const added = await addDocumentCommentApi(activeDocument.id, newCommentBody.trim());
       // Atualiza o documento ativo em memória imediatamente
@@ -35,12 +52,9 @@ export function CommentsDrawer() {
         comments: [added, ...activeDocument.comments],
       });
       setNewCommentBody('');
-      await queryClient.invalidateQueries({
-        queryKey: ['document', activeDocument.department.slug, activeDocument.slug],
-      });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
     } catch (err) {
-      console.error(err);
-      alert('Falha ao adicionar comentário.');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao adicionar comentário.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -49,6 +63,7 @@ export function CommentsDrawer() {
   const handleResolveComment = async (commentId: string) => {
     if (!activeDocument.id) return;
     setResolvingId(commentId);
+    setErrorMsg(null);
     try {
       await resolveDocumentCommentApi(activeDocument.id, commentId);
       // Marca como resolvido localmente
@@ -58,12 +73,9 @@ export function CommentsDrawer() {
           c.id === commentId ? { ...c, is_resolved: true } : c
         ),
       });
-      await queryClient.invalidateQueries({
-        queryKey: ['document', activeDocument.department.slug, activeDocument.slug],
-      });
+      await queryClient.invalidateQueries({ queryKey: ['document'] });
     } catch (err) {
-      console.error(err);
-      alert('Falha ao resolver comentário.');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao resolver comentário.'));
     } finally {
       setResolvingId(null);
     }
@@ -94,6 +106,7 @@ export function CommentsDrawer() {
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             aria-label="Fechar gaveta de comentários"
             onClick={closeCommentsDrawer}
@@ -102,6 +115,15 @@ export function CommentsDrawer() {
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {errorMsg ? (
+          <div
+            role="alert"
+            className="mx-4 mt-3 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs font-medium text-danger"
+          >
+            {errorMsg}
+          </div>
+        ) : null}
 
         {/* Lista de Comentários */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3">

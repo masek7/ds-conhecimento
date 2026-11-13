@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { History, X, CheckCircle, Eye, ArrowLeft } from 'lucide-react';
 import { useShell } from '@/features/shell/context/shell-context';
 import { Button } from '@/components/ui/button';
@@ -11,6 +12,20 @@ export function VersionsDrawer() {
     historicalSnapshotVersion,
     setHistoricalSnapshotVersion,
   } = useShell();
+
+  const closeBtnRef = React.useRef<HTMLButtonElement | null>(null);
+
+  React.useEffect(() => {
+    if (!isVersionsDrawerOpen) return;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeVersionsDrawer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isVersionsDrawerOpen, closeVersionsDrawer]);
 
   if (!isVersionsDrawerOpen || !activeDocument) return null;
 
@@ -41,6 +56,7 @@ export function VersionsDrawer() {
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             aria-label="Fechar gaveta de versões"
             onClick={closeVersionsDrawer}

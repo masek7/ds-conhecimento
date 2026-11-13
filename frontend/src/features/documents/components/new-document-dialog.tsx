@@ -5,6 +5,7 @@ import { Plus, X, Sparkles } from 'lucide-react';
 import { useShell } from '@/features/shell/context/shell-context';
 import { useDepartmentsQuery, useCategoriesQuery } from '@/features/departments/api/departments-api';
 import { createDocumentApi } from '@/features/documents/api/documents-api';
+import { getApiErrorMessage } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -22,6 +23,7 @@ export function NewDocumentDialog() {
 
   const [title, setTitle] = React.useState('');
   const [slug, setSlug] = React.useState('');
+  const [isSlugManual, setIsSlugManual] = React.useState(false);
   const [categoryId, setCategoryId] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [tags, setTags] = React.useState('');
@@ -37,16 +39,25 @@ export function NewDocumentDialog() {
     }
   }, [isNewDocOpen, departments, selectedDeptId]);
 
-  // Reseta estado ao abrir
+  // Reseta estado ao abrir e adiciona fechamento por Escape
   React.useEffect(() => {
-    if (isNewDocOpen) {
-      setTitle('');
-      setSlug('');
-      setDescription('');
-      setTags('');
-      setErrorMsg(null);
-    }
-  }, [isNewDocOpen]);
+    if (!isNewDocOpen) return;
+    setTitle('');
+    setSlug('');
+    setIsSlugManual(false);
+    setCategoryId('');
+    setDescription('');
+    setTags('');
+    setErrorMsg(null);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeNewDoc();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isNewDocOpen, closeNewDoc]);
 
   const handleDeptChange = (deptId: string) => {
     setSelectedDeptId(deptId);
@@ -55,10 +66,10 @@ export function NewDocumentDialog() {
     setCategoryId('');
   };
 
-  // Sugestão de código/slug ao digitar título
+  // Sugestão de código/slug ao digitar título (respeitando edição manual)
   const handleTitleChange = (val: string) => {
     setTitle(val);
-    if (!slug || slug.startsWith('POP-') || slug.startsWith('MAN-') || slug.includes('-')) {
+    if (!isSlugManual) {
       const prefix = val.toUpperCase().includes('MANUAL') ? 'MAN' : 'POP';
       const deptCode = selectedDeptSlug ? selectedDeptSlug.toUpperCase().slice(0, 3) : 'CORP';
       const clean = val
@@ -108,8 +119,7 @@ export function NewDocumentDialog() {
       closeNewDoc();
       navigate(`/documents/${created.dept_slug}/${created.slug}/edit`);
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { detail?: string } }; message?: string };
-      setErrorMsg(error.response?.data?.detail || error.message || 'Falha ao criar procedimento.');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao criar procedimento.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -182,7 +192,10 @@ export function NewDocumentDialog() {
                 type="text"
                 required
                 value={slug}
-                onChange={(e) => setSlug(e.target.value)}
+                onChange={(e) => {
+                  setIsSlugManual(true);
+                  setSlug(e.target.value);
+                }}
                 placeholder="Ex: POP-TI-005"
                 className="w-full font-mono text-xs"
               />

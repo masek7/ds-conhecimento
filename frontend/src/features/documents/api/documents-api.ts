@@ -121,16 +121,27 @@ export async function fetchDocumentsApi(
   return apiClient.get<CatalogDocument[]>(qs ? `/api/documents?${qs}` : '/api/documents', { signal });
 }
 
-export async function fetchDocumentDetailsApi(deptSlug: string, docSlug: string): Promise<DocumentDetails> {
-  return apiClient.get<DocumentDetails>(`/api/documents/${deptSlug}/${docSlug}`);
+export async function fetchDocumentDetailsApi(
+  deptSlug: string,
+  docSlug: string,
+  signal?: AbortSignal
+): Promise<DocumentDetails> {
+  return apiClient.get<DocumentDetails>(`/api/documents/${deptSlug}/${docSlug}`, { signal });
 }
 
-export async function fetchDocumentLookupApi(identifier: string): Promise<DocumentDetails> {
-  return apiClient.get<DocumentDetails>(`/api/documents/lookup/${identifier}`);
+export async function fetchDocumentLookupApi(
+  identifier: string,
+  signal?: AbortSignal
+): Promise<DocumentDetails> {
+  return apiClient.get<DocumentDetails>(`/api/documents/lookup/${identifier}`, { signal });
 }
 
-export async function fetchHistoricalVersionApi(docId: string, versionNumber: number): Promise<VersionSnapshot> {
-  return apiClient.get<VersionSnapshot>(`/api/documents/${docId}/version/${versionNumber}`);
+export async function fetchHistoricalVersionApi(
+  docId: string,
+  versionNumber: number,
+  signal?: AbortSignal
+): Promise<VersionSnapshot> {
+  return apiClient.get<VersionSnapshot>(`/api/documents/${docId}/version/${versionNumber}`, { signal });
 }
 
 export async function exportDocumentPdfApi(deptSlug: string, docSlug: string): Promise<Blob> {

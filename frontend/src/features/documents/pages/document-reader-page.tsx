@@ -13,6 +13,7 @@ import {
   LoadingState,
   ErrorState,
 } from '@/components/layout/state-views';
+import { useAuth } from '@/features/auth/context/auth-context';
 import { useShell } from '@/features/shell/context/shell-context';
 import {
   fetchDocumentDetailsApi,
@@ -25,9 +26,12 @@ import {
   stripDuplicateDocumentHeader,
   extractCleanTitle,
 } from '@/features/documents/utils/document-content-cleanup';
+import { sanitizeDocumentHtml } from '@/features/documents/utils/sanitize-html';
+import { getDocumentStatusMeta } from '@/features/documents/utils/document-status';
 
 export function DocumentReaderPage() {
   const params = useParams();
+  const { user } = useAuth();
   const {
     setActiveDocument,
     historicalSnapshotVersion,
@@ -39,33 +43,38 @@ export function DocumentReaderPage() {
   const deptSlug = params.deptSlug;
   const docSlug = params.docSlug ?? params.docId;
 
-  // Consulta detalhes do documento
+  // Consulta detalhes do documento (isolada por usuário autenticado e com AbortSignal)
   const {
     data: document,
     isLoading,
     isError,
     refetch,
   } = useQuery({
-    queryKey: ['document', deptSlug ?? 'lookup', docSlug],
-    queryFn: async (): Promise<DocumentDetails> => {
+    queryKey: ['document', user?.id ?? 'anonymous', deptSlug ?? 'lookup', docSlug],
+    queryFn: async ({ signal }): Promise<DocumentDetails> => {
       if (!docSlug) throw new Error('Identificador de documento ausente.');
       if (deptSlug) {
-        return fetchDocumentDetailsApi(deptSlug, docSlug);
+        return fetchDocumentDetailsApi(deptSlug, docSlug, signal);
       }
-      return fetchDocumentLookupApi(docSlug);
+      return fetchDocumentLookupApi(docSlug, signal);
     },
     enabled: Boolean(docSlug),
     staleTime: 1000 * 30,
   });
 
   // Consulta snapshot histórico se solicitado
-  const { data: historicalSnapshot } = useQuery({
-    queryKey: ['document', document?.id, 'version', historicalSnapshotVersion],
-    queryFn: () => {
+  const {
+    data: historicalSnapshot,
+    isLoading: isHistoricalLoading,
+    isError: isHistoricalError,
+    refetch: refetchHistorical,
+  } = useQuery({
+    queryKey: ['document', user?.id ?? 'anonymous', document?.id, 'version', historicalSnapshotVersion],
+    queryFn: ({ signal }) => {
       if (!document?.id || historicalSnapshotVersion === null) {
         throw new Error('Versão histórica não selecionada.');
       }
-      return fetchHistoricalVersionApi(document.id, historicalSnapshotVersion);
+      return fetchHistoricalVersionApi(document.id, historicalSnapshotVersion, signal);
     },
     enabled: Boolean(document?.id && historicalSnapshotVersion !== null),
   });
@@ -116,12 +125,12 @@ export function DocumentReaderPage() {
     });
   }, [rawMarkdown, document]);
 
-  // Renderização HTML a partir do Markdown higienizado
+  // Renderização HTML sanitizada a partir do Markdown higienizado
   const contentHtml = React.useMemo(() => {
-    return renderMarkdownToHtml(displayMarkdown);
+    return sanitizeDocumentHtml(renderMarkdownToHtml(displayMarkdown));
   }, [displayMarkdown]);
 
-  // Extração de Títulos para o Sumário Lateral (ToC)
+  // Extração de Títulos para o Sumário Lateral (ToC) com deduplicação de IDs
   const [headings, setHeadings] = React.useState<Array<{ id: string; text: string; level: number }>>([]);
   const articleRef = React.useRef<HTMLElement | null>(null);
 
@@ -129,6 +138,7 @@ export function DocumentReaderPage() {
     if (!articleRef.current) return;
     const hElements = articleRef.current.querySelectorAll('h2, h3');
     const items: Array<{ id: string; text: string; level: number }> = [];
+    const seenIds = new Map<string, number>();
 
     hElements.forEach((h, idx) => {
       const rawText = h.textContent || '';
@@ -138,7 +148,10 @@ export function DocumentReaderPage() {
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
-      const id = slugText ? `secao-${slugText}` : `section-${idx}`;
+      const baseId = slugText ? `secao-${slugText}` : `section-${idx}`;
+      const count = (seenIds.get(baseId) ?? 0) + 1;
+      seenIds.set(baseId, count);
+      const id = count > 1 ? `${baseId}-${count}` : baseId;
       h.id = id;
       items.push({
         id,
@@ -183,28 +196,56 @@ export function DocumentReaderPage() {
 
   const currentVersionNum = document.current_version?.version_number ?? 1;
   const hasHeadings = headings.length > 0;
+  const statusMeta = getDocumentStatusMeta(document.status);
+  const readerStatusLabel =
+    document.status === 'published' ? 'Publicado Oficial' : statusMeta.label;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
       {/* Banner de Snapshot Histórico */}
       {historicalSnapshotVersion !== null ? (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 shadow-xs">
+        <div
+          role={isHistoricalError ? 'alert' : 'status'}
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 shadow-xs"
+        >
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
-            <span>
-              <strong>Modo de Visualização Histórica:</strong> Exibindo o snapshot da{' '}
-              <strong>Versão v{historicalSnapshotVersion}</strong> gravada em{' '}
-              {historicalSnapshot?.created_at} por {historicalSnapshot?.created_by}.
-            </span>
+            {isHistoricalLoading ? (
+              <span>
+                Carregando snapshot histórico da <strong>Versão v{historicalSnapshotVersion}</strong>...
+              </span>
+            ) : isHistoricalError ? (
+              <span>
+                Não foi possível carregar o snapshot da <strong>Versão v{historicalSnapshotVersion}</strong>.
+              </span>
+            ) : (
+              <span>
+                <strong>Modo de Visualização Histórica:</strong> Exibindo o snapshot da{' '}
+                <strong>Versão v{historicalSnapshotVersion}</strong>
+                {historicalSnapshot?.created_at ? ` gravada em ${historicalSnapshot.created_at}` : ''}
+                {historicalSnapshot?.created_by ? ` por ${historicalSnapshot.created_by}` : ''}.
+              </span>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setHistoricalSnapshotVersion(null)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 shadow-2xs hover:bg-amber-100"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Retornar à Versão Atual (v{currentVersionNum})</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {isHistoricalError ? (
+              <button
+                type="button"
+                onClick={() => void refetchHistorical()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-amber-400 bg-white px-2.5 py-1 font-semibold text-amber-900 shadow-2xs hover:bg-amber-100"
+              >
+                Tentar novamente
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setHistoricalSnapshotVersion(null)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 shadow-2xs hover:bg-amber-100"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Retornar à Versão Atual (v{currentVersionNum})</span>
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -218,15 +259,7 @@ export function DocumentReaderPage() {
               {/* 1 e 2: Status de Publicação + Versão e Data da Última Atualização */}
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
                 {/* 1. Status de publicação */}
-                <Badge variant={document.status}>
-                  {document.status === 'published'
-                    ? 'Publicado Oficial'
-                    : document.status === 'in_review'
-                      ? 'Em Revisão'
-                      : document.status === 'archived'
-                        ? 'Arquivado'
-                        : 'Rascunho'}
-                </Badge>
+                <Badge variant={statusMeta.badgeVariant}>{readerStatusLabel}</Badge>
 
                 {/* 2. Versão e data da última atualização */}
                 <div className="flex items-center gap-1.5 text-ink-muted">

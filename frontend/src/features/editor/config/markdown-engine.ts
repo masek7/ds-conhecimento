@@ -13,6 +13,7 @@ import Image from '@tiptap/extension-image';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
 import { Node as PMNode } from '@tiptap/pm/model';
+import { escapeHtmlText } from '@/features/documents/utils/sanitize-html';
 
 export interface SemanticEntities {
   headings: Array<{ level: number; text: string }>;
@@ -332,7 +333,7 @@ export function renderMarkdownToHtml(markdown: string): string {
     return generateHTML(ast, extensions);
   } catch (err) {
     console.error('Falha ao renderizar Markdown para HTML:', err);
-    return `<div class="p-4 text-xs font-mono bg-red-50 text-red-800">${markdown}</div>`;
+    return `<div class="p-4 text-xs font-mono bg-red-50 text-red-800">${escapeHtmlText(markdown)}</div>`;
   }
 }
 
