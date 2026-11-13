@@ -46,6 +46,8 @@ RUN pip install --no-cache-dir uv && \
 
 # Copia backend e bundle compilado da SPA React (resolvido em /app/frontend/dist por backend/app/main.py)
 COPY backend/app /app/backend/app
+COPY backend/alembic.ini /app/backend/alembic.ini
+COPY backend/alembic /app/backend/alembic
 COPY --from=frontend-builder /build/frontend/dist /app/frontend/dist
 
 # Cria diretórios persistentes e usuário não-root por segurança corporativa

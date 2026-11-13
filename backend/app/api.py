@@ -1,8 +1,11 @@
 from typing import Optional, List
+from datetime import datetime, timedelta, timezone
 import io
 import os
 import shutil
+import time
 import zipfile
+from collections import defaultdict
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse, Response
@@ -15,7 +18,8 @@ from app.core.database import get_db
 from app.core.security import verify_password, create_access_token, decode_access_token
 from app.models.entities import (
     User, Department, Category, Document, DocumentVersion,
-    Comment, Tag, AuditLog, DocumentPermission, UserRoleAssignment, Role, Media
+    Comment, Tag, AuditLog, DocumentPermission, UserRoleAssignment, Role, Media,
+    DocumentLock, DocumentEditQueue,
 )
 from app.modules.permissions.service import check_document_access, get_user_effective_permissions
 from app.modules.importer.service import (
@@ -61,7 +65,7 @@ def set_auth_cookie(response: Optional[Response], token: str) -> None:
         secure=is_cookie_secure_enabled(),
         samesite="lax",
         path="/",
-        max_age=86400 * 7,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
 
 
@@ -188,18 +192,50 @@ def health_check(db: Session = Depends(get_db)):
         "database": db_status
     }
 
+_LOGIN_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
+LOGIN_RATE_LIMIT_MAX = 10
+LOGIN_RATE_LIMIT_WINDOW_SEC = 300
+
+
+def _get_login_rate_key(request: Optional[Request], identifier: str) -> str:
+    client_ip = request.client.host if request and request.client else "local"
+    return f"{client_ip}:{identifier.lower()}"
+
+
+def _check_login_rate_limit(key: str) -> None:
+    now = time.time()
+    recent = [ts for ts in _LOGIN_ATTEMPTS.get(key, []) if now - ts < LOGIN_RATE_LIMIT_WINDOW_SEC]
+    _LOGIN_ATTEMPTS[key] = recent
+    if len(recent) >= LOGIN_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=429,
+            detail="Muitas tentativas de login falhas. Aguarde alguns minutos e tente novamente.",
+        )
+
+
 @api_router.post("/auth/login")
-def login(req: LoginRequest, db: Session = Depends(get_db), response: Response = None):
+def login(
+    req: LoginRequest,
+    db: Session = Depends(get_db),
+    response: Response = None,
+    request: Request = None,
+):
     identifier = req.username.strip()
+    rate_key = _get_login_rate_key(request, identifier)
+    _check_login_rate_limit(rate_key)
+
     user = db.query(User).filter(
         or_(User.username == identifier, User.email == identifier)
     ).first()
 
     if not user or not verify_password(req.password, user.password_hash):
+        _LOGIN_ATTEMPTS[rate_key].append(time.time())
         raise HTTPException(
             status_code=401,
             detail="Credenciais inválidas. Verifique usuário/e-mail e senha corporativa."
         )
+
+    _LOGIN_ATTEMPTS.pop(rate_key, None)
 
     if not user.is_active:
         raise HTTPException(
@@ -855,6 +891,16 @@ def save_document_draft(
     if not check_document_access(user, doc, "edit", db):
         raise HTTPException(status_code=403, detail="Você não tem permissão para editar este documento")
 
+    now = datetime.now(timezone.utc)
+    active_lock = _cleanup_expired_lock(db, doc.id, now)
+    if active_lock and active_lock.user_id != user.id:
+        raise HTTPException(
+            status_code=423,
+            detail=_build_lock_status_payload(db, doc.id, user, now, lock=active_lock),
+        )
+    if active_lock and active_lock.user_id == user.id:
+        active_lock.expires_at = now + timedelta(seconds=LOCK_TTL_SECONDS)
+
     latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
 
     # Controle de Concorrência Otimista (ADR-001/005)
@@ -942,9 +988,214 @@ def transition_document(
         details={"new_status": doc.status, "published_version_id": doc.published_version_id}
     )
     db.add(audit)
+    if target in ("in_review", "published", "archived"):
+        db.query(DocumentLock).filter_by(document_id=doc.id, user_id=user.id).delete()
     db.commit()
 
     return {"message": f"Documento alterado para status '{doc.status}'", "status": doc.status}
+
+
+LOCK_TTL_SECONDS = 300
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _cleanup_expired_lock(db: Session, doc_id: str, now: datetime) -> Optional[DocumentLock]:
+    lock = db.query(DocumentLock).filter_by(document_id=doc_id).first()
+    if lock and _ensure_utc(lock.expires_at) <= now:
+        db.delete(lock)
+        db.flush()
+        return None
+    return lock
+
+
+def _build_lock_status_payload(
+    db: Session,
+    doc_id: str,
+    user: User,
+    now: datetime,
+    lock: Optional[DocumentLock] = None,
+) -> dict:
+    if lock is None:
+        lock = _cleanup_expired_lock(db, doc_id, now)
+
+    queue_entries = (
+        db.query(DocumentEditQueue)
+        .filter_by(document_id=doc_id)
+        .order_by(DocumentEditQueue.requested_at.asc(), DocumentEditQueue.id.asc())
+        .all()
+    )
+    in_queue = any(entry.user_id == user.id for entry in queue_entries)
+    queue_position = next((idx + 1 for idx, entry in enumerate(queue_entries) if entry.user_id == user.id), None)
+    is_first_in_queue = bool(queue_entries and queue_entries[0].user_id == user.id)
+
+    locked_by = None
+    holder_name = "outro usuário"
+    if lock:
+        holder = db.query(User).filter_by(id=lock.user_id).first()
+        holder_name = holder.display_name if holder else "Usuário"
+        locked_by = {
+            "user_id": lock.user_id,
+            "display_name": holder_name,
+            "email": holder.email if holder else "",
+        }
+
+    held_by_me = bool(lock and lock.user_id == user.id)
+    can_acquire = (lock is None and (not queue_entries or is_first_in_queue)) or held_by_me
+
+    return {
+        "document_id": doc_id,
+        "locked": lock is not None,
+        "held_by_me": held_by_me,
+        "locked_by": locked_by,
+        "locked_at": _ensure_utc(lock.locked_at).isoformat() if lock else None,
+        "expires_at": _ensure_utc(lock.expires_at).isoformat() if lock else None,
+        "queue_count": len(queue_entries),
+        "in_queue": in_queue,
+        "queue_position": queue_position,
+        "can_acquire": can_acquire,
+        "message": (
+            f"Este documento está sendo editado no momento por {holder_name}."
+            if lock and not held_by_me
+            else "Documento disponível para edição."
+        ),
+    }
+
+
+@api_router.post("/documents/{doc_id}/lock")
+def acquire_document_lock(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para editar este documento")
+
+    now = datetime.now(timezone.utc)
+    lock = _cleanup_expired_lock(db, doc.id, now)
+    if lock and lock.user_id != user.id:
+        db.commit()
+        raise HTTPException(
+            status_code=423,
+            detail=_build_lock_status_payload(db, doc.id, user, now, lock=lock),
+        )
+
+    if lock and lock.user_id == user.id:
+        lock.expires_at = now + timedelta(seconds=LOCK_TTL_SECONDS)
+    else:
+        lock = DocumentLock(
+            document_id=doc.id,
+            user_id=user.id,
+            locked_at=now,
+            expires_at=now + timedelta(seconds=LOCK_TTL_SECONDS),
+        )
+        db.add(lock)
+
+    db.query(DocumentEditQueue).filter_by(document_id=doc.id, user_id=user.id).delete()
+    db.commit()
+    return _build_lock_status_payload(db, doc.id, user, now, lock=lock)
+
+
+@api_router.post("/documents/{doc_id}/lock/heartbeat")
+def heartbeat_document_lock(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para editar este documento")
+
+    now = datetime.now(timezone.utc)
+    lock = _cleanup_expired_lock(db, doc.id, now)
+    if not lock or lock.user_id != user.id:
+        db.commit()
+        raise HTTPException(status_code=409, detail="Você não possui o lock ativo de edição deste documento.")
+
+    lock.expires_at = now + timedelta(seconds=LOCK_TTL_SECONDS)
+    db.commit()
+    return _build_lock_status_payload(db, doc.id, user, now, lock=lock)
+
+
+@api_router.delete("/documents/{doc_id}/lock")
+def release_document_lock(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para editar este documento")
+
+    deleted = db.query(DocumentLock).filter_by(document_id=doc.id, user_id=user.id).delete()
+    db.commit()
+    return {"released": bool(deleted), "document_id": doc.id}
+
+
+@api_router.post("/documents/{doc_id}/lock/queue")
+def join_document_edit_queue(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para editar este documento")
+
+    now = datetime.now(timezone.utc)
+    existing = db.query(DocumentEditQueue).filter_by(document_id=doc.id, user_id=user.id).first()
+    if not existing:
+        db.add(DocumentEditQueue(document_id=doc.id, user_id=user.id, requested_at=now))
+    db.commit()
+    return _build_lock_status_payload(db, doc.id, user, now)
+
+
+@api_router.delete("/documents/{doc_id}/lock/queue")
+def leave_document_edit_queue(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(status_code=403, detail="Você não tem permissão para editar este documento")
+
+    db.query(DocumentEditQueue).filter_by(document_id=doc.id, user_id=user.id).delete()
+    db.commit()
+    return _build_lock_status_payload(db, doc.id, user, datetime.now(timezone.utc))
+
+
+@api_router.get("/documents/{doc_id}/lock/status")
+def get_document_lock_status(
+    doc_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    if not check_document_access(user, doc, "view", db):
+        raise HTTPException(status_code=403, detail="Acesso não autorizado")
+
+    now = datetime.now(timezone.utc)
+    lock = _cleanup_expired_lock(db, doc.id, now)
+    db.commit()
+    return _build_lock_status_payload(db, doc.id, user, now, lock=lock)
 
 @api_router.post("/documents/{doc_id}/comments")
 def add_comment(
@@ -1379,9 +1630,22 @@ def docx_batch_upload(
     }
 
 @api_router.get("/media/{media_id}")
-def serve_media(media_id: str):
-    # Procura na pasta de media por UUID com extensão
-    for f in STORAGE_MEDIA_DIR.glob(f"{media_id}*"):
+def serve_media(
+    media_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sessão não autenticada.")
+
+    safe_media_id = Path(media_id).name
+    media_record = db.query(Media).filter(Media.storage_key.like(f"{safe_media_id}%")).first()
+    if media_record:
+        doc = db.query(Document).filter_by(id=media_record.document_id).first()
+        if not doc or not check_document_access(user, doc, "read", db):
+            raise HTTPException(status_code=403, detail="Sem permissão para acessar esta mídia.")
+
+    for f in STORAGE_MEDIA_DIR.glob(f"{safe_media_id}*"):
         return FileResponse(path=str(f))
     raise HTTPException(status_code=404, detail="Mídia não encontrada")
 

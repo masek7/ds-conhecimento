@@ -29,8 +29,16 @@ import {
   fetchDocumentLookupApi,
   saveDocumentDraftApi,
   transitionDocumentApi,
+  acquireDocumentLockApi,
+  heartbeatDocumentLockApi,
+  releaseDocumentLockKeepalive,
+  joinDocumentEditQueueApi,
+  leaveDocumentEditQueueApi,
+  getDocumentLockStatusApi,
   type DocumentDetails,
+  type DocumentLockStatus,
 } from '@/features/documents/api/documents-api';
+import { DocumentLockDialog } from '@/features/documents/components/document-lock-dialog';
 import {
   createCorporateEditorExtensions,
   parseMarkdownToAst,
@@ -38,7 +46,7 @@ import {
   renderMarkdownToHtml,
 } from '@/features/editor/config/markdown-engine';
 import { sanitizeDocumentHtml } from '@/features/documents/utils/sanitize-html';
-import { getApiErrorMessage } from '@/lib/api-client';
+import { ApiError, getApiErrorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
 export type EditorMode = 'visual' | 'markdown' | 'split';
@@ -66,6 +74,18 @@ export function DocumentEditorPage() {
   const [isPublishing, setIsPublishing] = React.useState(false);
   const [isSubmittingReview, setIsSubmittingReview] = React.useState(false);
   const [saveFeedback, setSaveFeedback] = React.useState<string | null>(null);
+  const [lockStatus, setLockStatus] = React.useState<DocumentLockStatus | null>(null);
+  const [hasActiveLock, setHasActiveLock] = React.useState(false);
+  const [isLockDialogOpen, setIsLockDialogOpen] = React.useState(false);
+  const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
+  const hasActiveLockRef = React.useRef(false);
+  React.useEffect(() => {
+    hasActiveLockRef.current = hasActiveLock;
+  }, [hasActiveLock]);
+  const toastRef = React.useRef(toast);
+  React.useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
 
   // Consulta detalhes do documento (isolada por usuário + AbortSignal)
   const {
@@ -107,6 +127,108 @@ export function DocumentEditorPage() {
       setCustomBreadcrumbs(null);
     };
   }, [document, setActiveDocument, setCustomBreadcrumbs]);
+
+  // Controle de Lock exclusivo no SQLite (aquisição na entrada + liberação ao sair)
+  React.useEffect(() => {
+    if (!document?.id || !document.can_edit) return;
+    let cancelled = false;
+    const docId = document.id;
+
+    const acquire = async () => {
+      try {
+        const status = await acquireDocumentLockApi(docId);
+        if (cancelled) return;
+        setLockStatus(status);
+        setHasActiveLock(true);
+        setIsLockDialogOpen(false);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 423) {
+          const payload = (err.payload as DocumentLockStatus | undefined) ?? {
+            document_id: docId,
+            locked: true,
+            held_by_me: false,
+            locked_by: null,
+            locked_at: null,
+            expires_at: null,
+            queue_count: 0,
+            in_queue: false,
+            queue_position: null,
+            can_acquire: false,
+            message: err.detail,
+          };
+          setLockStatus(payload);
+          setHasActiveLock(false);
+          setIsLockDialogOpen(true);
+        } else {
+          toastRef.current.error(
+            'Falha ao iniciar sessão de edição',
+            getApiErrorMessage(err, 'Não foi possível verificar o bloqueio de edição.')
+          );
+        }
+      }
+    };
+
+    void acquire();
+
+    const handlePageHide = () => {
+      if (hasActiveLockRef.current) {
+        releaseDocumentLockKeepalive(docId);
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pagehide', handlePageHide);
+      if (hasActiveLockRef.current) {
+        releaseDocumentLockKeepalive(docId);
+      }
+      setHasActiveLock(false);
+    };
+  }, [document?.id, document?.can_edit]);
+
+  // Heartbeat a cada 60s enquanto o usuário detém o lock
+  React.useEffect(() => {
+    if (!document?.id || !hasActiveLock) return;
+    const docId = document.id;
+    const interval = window.setInterval(async () => {
+      try {
+        const updated = await heartbeatDocumentLockApi(docId);
+        setLockStatus(updated);
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 409 || err.status === 423)) {
+          setHasActiveLock(false);
+          toastRef.current.warning(
+            'Sessão de edição expirada',
+            'O bloqueio expirou por inatividade ou foi assumido por outro usuário.'
+          );
+        }
+      }
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [document?.id, hasActiveLock]);
+
+  // Polling de fila a cada 15s quando o usuário está aguardando liberação
+  React.useEffect(() => {
+    if (!document?.id || !isLockDialogOpen || !lockStatus?.in_queue) return;
+    const docId = document.id;
+    const interval = window.setInterval(async () => {
+      try {
+        const status = await getDocumentLockStatusApi(docId);
+        setLockStatus(status);
+        if (!status.locked && status.can_acquire) {
+          toastRef.current.success(
+            'Documento liberado para edição!',
+            'Clique em "Assumir Edição" para começar a editar.'
+          );
+        }
+      } catch {
+        // ignora falhas transitórias de polling
+      }
+    }, 15_000);
+    return () => window.clearInterval(interval);
+  }, [document?.id, isLockDialogOpen, lockStatus?.in_queue]);
 
   // Inicializa o Tiptap Editor
   const extensions = React.useMemo(() => createCorporateEditorExtensions(), []);
@@ -169,6 +291,81 @@ export function DocumentEditorPage() {
     setMode(newMode);
   };
 
+  // Mantém editor Tiptap somente leitura enquanto não houver lock exclusivo ativo
+  React.useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.setEditable(hasActiveLock);
+    }
+  }, [editor, hasActiveLock]);
+
+  const handleJoinQueue = React.useCallback(async () => {
+    if (!document?.id) return;
+    setIsSubmittingQueue(true);
+    try {
+      const updated = await joinDocumentEditQueueApi(document.id);
+      setLockStatus(updated);
+      toast.info(
+        'Você entrou na fila de edição',
+        `Posição #${updated.queue_position ?? 1}. Avisaremos quando o manual for liberado.`
+      );
+    } catch (err) {
+      toast.error(
+        'Falha ao entrar na fila',
+        getApiErrorMessage(err, 'Não foi possível entrar na fila de espera.')
+      );
+    } finally {
+      setIsSubmittingQueue(false);
+    }
+  }, [document?.id, toast]);
+
+  const handleLeaveQueue = React.useCallback(async () => {
+    if (!document?.id) return;
+    setIsSubmittingQueue(true);
+    try {
+      const updated = await leaveDocumentEditQueueApi(document.id);
+      setLockStatus(updated);
+      toast.info('Você saiu da fila de edição');
+    } catch (err) {
+      toast.error(
+        'Falha ao sair da fila',
+        getApiErrorMessage(err, 'Não foi possível sair da fila de espera.')
+      );
+    } finally {
+      setIsSubmittingQueue(false);
+    }
+  }, [document?.id, toast]);
+
+  const handleAcquireNow = React.useCallback(async () => {
+    if (!document?.id) return;
+    setIsSubmittingQueue(true);
+    try {
+      const status = await acquireDocumentLockApi(document.id);
+      setLockStatus(status);
+      setHasActiveLock(true);
+      setIsLockDialogOpen(false);
+      await refetch();
+      toast.success('Edição assumida', 'Bloqueio exclusivo ativado para você.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 423 && err.payload) {
+        setLockStatus(err.payload as DocumentLockStatus);
+      }
+      toast.error(
+        'Documento ainda bloqueado',
+        getApiErrorMessage(err, 'Outro usuário assumiu a edição antes.')
+      );
+    } finally {
+      setIsSubmittingQueue(false);
+    }
+  }, [document?.id, refetch, toast]);
+
+  const handleReturnToReader = React.useCallback(() => {
+    if (document) {
+      navigate(`/documents/${document.department.slug}/${document.slug}`);
+    } else {
+      navigate('/');
+    }
+  }, [document, navigate]);
+
   const getCurrentMarkdown = React.useCallback(() => {
     if (mode === 'visual' && editor) {
       try {
@@ -183,6 +380,14 @@ export function DocumentEditorPage() {
   // Salvar Rascunho
   const handleSaveDraft = React.useCallback(async () => {
     if (!document || !document.can_edit || isSavingDraft) return;
+    if (!hasActiveLock) {
+      setIsLockDialogOpen(true);
+      toast.warning(
+        'Edição bloqueada',
+        'Você não possui o bloqueio ativo de edição para este documento.'
+      );
+      return;
+    }
     setIsSavingDraft(true);
     setSaveFeedback(null);
 
@@ -213,7 +418,7 @@ export function DocumentEditorPage() {
     } finally {
       setIsSavingDraft(false);
     }
-  }, [document, isSavingDraft, getCurrentMarkdown, changeSummary, queryClient, toast]);
+  }, [document, isSavingDraft, hasActiveLock, getCurrentMarkdown, changeSummary, queryClient, toast]);
 
   // Publicar Versão
   const handlePublish = React.useCallback(async () => {
@@ -635,7 +840,7 @@ export function DocumentEditorPage() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={isSavingDraft || isPublishing || isSubmittingReview}
+            disabled={isSavingDraft || isPublishing || isSubmittingReview || !hasActiveLock}
             onClick={() => void handleSubmitReview()}
             className="h-8 gap-1.5 text-xs font-semibold"
           >
@@ -644,6 +849,17 @@ export function DocumentEditorPage() {
           </Button>
         </div>
       </div>
+
+      <DocumentLockDialog
+        open={isLockDialogOpen}
+        documentTitle={document.title}
+        lockStatus={lockStatus}
+        isSubmittingQueue={isSubmittingQueue}
+        onJoinQueue={handleJoinQueue}
+        onLeaveQueue={handleLeaveQueue}
+        onAcquireNow={handleAcquireNow}
+        onReturnToReader={handleReturnToReader}
+      />
     </div>
   );
 }

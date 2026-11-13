@@ -10,13 +10,15 @@ from app.core.database import engine, Base
 from app.api import api_router
 from app.seed import seed_database
 
-# Inicializa banco e dados iniciais apenas em execução normal
+# Valida configurações críticas e inicializa banco/seed conforme ambiente
 if os.environ.get("TESTING") != "1":
+    settings.validate_production_settings()
     try:
         Base.metadata.create_all(bind=engine)
-        seed_database()
+        if settings.ENVIRONMENT not in ("production", "prod") or os.getenv("AUTO_SEED_IN_PROD") == "1":
+            seed_database()
     except Exception as e:
-        print(f"Aviso durante seed inicial: {e}")
+        print(f"Aviso durante inicialização do banco: {e}")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -108,7 +110,11 @@ async def csrf_and_origin_security_middleware(request: Request, call_next):
                     },
                 )
 
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 
 app.add_middleware(

@@ -5,12 +5,14 @@
 export class ApiError extends Error {
   public readonly status: number;
   public readonly detail: string;
+  public readonly payload?: unknown;
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, payload?: unknown) {
     super(detail);
     this.name = 'ApiError';
     this.status = status;
     this.detail = detail;
+    this.payload = payload;
   }
 }
 
@@ -93,10 +95,17 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     let detail = `Erro HTTP ${response.status}`;
+    let payload: unknown;
     try {
       const errorJson = await response.json();
       if (typeof errorJson?.detail === 'string') {
         detail = errorJson.detail;
+      } else if (typeof errorJson?.detail === 'object' && errorJson?.detail !== null && !Array.isArray(errorJson.detail)) {
+        payload = errorJson.detail;
+        const maybeMsg = (errorJson.detail as { message?: unknown }).message;
+        if (typeof maybeMsg === 'string' && maybeMsg) {
+          detail = maybeMsg;
+        }
       } else if (Array.isArray(errorJson?.detail) && errorJson.detail.length > 0) {
         const messages = errorJson.detail
           .map((item: { loc?: unknown[]; msg?: unknown }) => {
@@ -122,7 +131,7 @@ export async function apiRequest<T>(
     ) {
       unauthorizedHandler(endpoint, detail);
     }
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, detail, payload);
   }
 
   if (response.status === 204) {

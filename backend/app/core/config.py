@@ -28,12 +28,21 @@ def _parse_allowed_origins() -> List[str]:
     return parsed if parsed else list(DEFAULT_ALLOWED_ORIGINS)
 
 
+DEFAULT_INSECURE_SECRETS = {
+    "corporative-secure-secret-key-change-in-prod",
+    "ds-conhecimento-corporate-secret-key-di-santinni-2026",
+    "troque-por-uma-chave-aleatoria-segura-com-64-caracteres",
+    "changeme",
+    "secret",
+}
+
+
 def _parse_cookie_secure() -> bool:
     raw_cookie_secure = os.getenv("COOKIE_SECURE")
     if raw_cookie_secure is not None and raw_cookie_secure.strip() != "":
         return raw_cookie_secure.strip().lower() in ("1", "true", "yes")
-    env_mode = os.getenv("ENVIRONMENT", "development").strip().lower()
-    return env_mode in ("production", "prod")
+    # Padrão False para compatibilidade com rede interna HTTP; ativar COOKIE_SECURE=true ao usar HTTPS
+    return False
 
 
 class Settings(BaseModel):
@@ -46,8 +55,17 @@ class Settings(BaseModel):
     MAX_DOC_SIZE_MB: int = 50
     MAX_VIDEO_SIZE_MB: int = 100
     SECRET_KEY: str = os.getenv("SECRET_KEY", "corporative-secure-secret-key-change-in-prod")
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))
     COOKIE_SECURE: bool = _parse_cookie_secure()
     ALLOWED_ORIGINS: List[str] = _parse_allowed_origins()
+
+    def validate_production_settings(self) -> None:
+        if self.ENVIRONMENT in ("production", "prod") and os.getenv("TESTING") != "1":
+            if self.SECRET_KEY in DEFAULT_INSECURE_SECRETS or len(self.SECRET_KEY.strip()) < 32:
+                raise RuntimeError(
+                    "SECRET_KEY insegura ou padrão detectada em ENVIRONMENT=production. "
+                    "Defina uma SECRET_KEY forte com pelo menos 32 caracteres."
+                )
 
 
 settings = Settings()

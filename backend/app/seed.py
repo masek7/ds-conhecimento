@@ -4,22 +4,30 @@ from app.core.security import hash_password
 from app.models.entities import (
     User, Department, DepartmentMembership, Role, Permission,
     UserRoleAssignment, Category, Document, DocumentVersion,
-    Tag, Comment, AuditLog
+    Tag, Comment, AuditLog, Media, DocumentPermission,
+    DocumentLock, DocumentEditQueue, document_tags, role_permissions,
 )
 
 def seed_database():
     Base.metadata.create_all(bind=engine)
     db: Session = SessionLocal()
 
-    # Se já existir, limpa dados antigos para atualizar com os múltiplos sistemas corporativos
+    # Se já existir, limpa dados antigos em ordem segura para FKs (SQLite foreign_keys=ON)
     db.query(AuditLog).delete()
+    db.query(DocumentEditQueue).delete()
+    db.query(DocumentLock).delete()
     db.query(Comment).delete()
+    db.query(Media).delete()
+    db.query(DocumentPermission).delete()
+    db.execute(document_tags.delete())
+    db.query(Document).update({Document.published_version_id: None})
     db.query(DocumentVersion).delete()
     db.query(Document).delete()
     db.query(Tag).delete()
     db.query(Category).delete()
     db.query(UserRoleAssignment).delete()
     db.query(DepartmentMembership).delete()
+    db.execute(role_permissions.delete())
     db.query(Role).delete()
     db.query(Permission).delete()
     db.query(User).delete()

@@ -21,10 +21,11 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     except VerifyMismatchError:
         return False
 
-def create_access_token(data: Dict[str, Any], expires_in_seconds: int = 86400 * 7) -> str:
+def create_access_token(data: Dict[str, Any], expires_in_seconds: Optional[int] = None) -> str:
     """Generate a tamper-proof HMAC-SHA256 signed bearer token (JWT HS256)"""
+    ttl = expires_in_seconds if expires_in_seconds is not None else settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     payload = data.copy()
-    payload["exp"] = int(time.time()) + expires_in_seconds
+    payload["exp"] = int(time.time()) + ttl
 
     header_bytes = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()).rstrip(b'=')
     payload_bytes = base64.urlsafe_b64encode(json.dumps(payload).encode()).rstrip(b'=')

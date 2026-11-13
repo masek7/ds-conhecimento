@@ -251,3 +251,31 @@ class AuditLog(Base):
     details = Column(JSON, default=dict, nullable=False)
     ip_address = Column(String(50), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class DocumentLock(Base):
+    __tablename__ = "document_locks"
+
+    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    locked_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+    document = relationship("Document")
+    user = relationship("User")
+
+
+class DocumentEditQueue(Base):
+    __tablename__ = "document_edit_queue"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    document_id = Column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    requested_at = Column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
+
+    document = relationship("Document")
+    user = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("document_id", "user_id", name="uq_edit_queue_doc_user"),
+    )

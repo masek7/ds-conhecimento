@@ -201,6 +201,60 @@ export async function resolveDocumentCommentApi(
   );
 }
 
+export interface DocumentLockHolder {
+  user_id: string;
+  display_name: string;
+  email: string;
+}
+
+export interface DocumentLockStatus {
+  document_id: string;
+  locked: boolean;
+  held_by_me: boolean;
+  locked_by: DocumentLockHolder | null;
+  locked_at: string | null;
+  expires_at: string | null;
+  queue_count: number;
+  in_queue: boolean;
+  queue_position: number | null;
+  can_acquire: boolean;
+  message: string;
+}
+
+export async function acquireDocumentLockApi(docId: string): Promise<DocumentLockStatus> {
+  return apiClient.post<DocumentLockStatus>(`/api/documents/${docId}/lock`);
+}
+
+export async function heartbeatDocumentLockApi(docId: string): Promise<DocumentLockStatus> {
+  return apiClient.post<DocumentLockStatus>(`/api/documents/${docId}/lock/heartbeat`);
+}
+
+export async function releaseDocumentLockApi(docId: string): Promise<{ released: boolean; document_id: string }> {
+  return apiClient.delete<{ released: boolean; document_id: string }>(`/api/documents/${docId}/lock`);
+}
+
+export function releaseDocumentLockKeepalive(docId: string): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+  void fetch(`/api/documents/${docId}/lock`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    keepalive: true,
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  }).catch(() => {});
+}
+
+export async function joinDocumentEditQueueApi(docId: string): Promise<DocumentLockStatus> {
+  return apiClient.post<DocumentLockStatus>(`/api/documents/${docId}/lock/queue`);
+}
+
+export async function leaveDocumentEditQueueApi(docId: string): Promise<DocumentLockStatus> {
+  return apiClient.delete<DocumentLockStatus>(`/api/documents/${docId}/lock/queue`);
+}
+
+export async function getDocumentLockStatusApi(docId: string): Promise<DocumentLockStatus> {
+  return apiClient.get<DocumentLockStatus>(`/api/documents/${docId}/lock/status`);
+}
+
 export function useDocumentsQuery(params?: {
   dept?: string;
   cat?: string;

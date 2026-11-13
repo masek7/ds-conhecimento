@@ -55,9 +55,12 @@ export function LoginPage() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
-  // Permite ocultar os atalhos de homologação via VITE_DISABLE_DEMO_PROFILES=true
+  // Em builds de produção, perfis de demonstração ficam ocultos por padrão
+  // a menos que VITE_ENABLE_DEMO_PROFILES=true seja definido explicitamente.
   const showHomologationHelper =
-    import.meta.env.VITE_DISABLE_DEMO_PROFILES !== 'true';
+    import.meta.env.PROD
+      ? import.meta.env.VITE_ENABLE_DEMO_PROFILES === 'true'
+      : import.meta.env.VITE_DISABLE_DEMO_PROFILES !== 'true';
 
   if (status === 'authenticated') {
     return <Navigate to={redirectTarget} replace />;

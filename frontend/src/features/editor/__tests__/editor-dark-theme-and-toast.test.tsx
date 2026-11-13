@@ -156,9 +156,12 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
       </>
     );
 
-    // Aguarda carregamento do editor
+    // Aguarda carregamento do editor e aquisição do lock
     const submitReviewBtn = await screen.findByRole('button', { name: /Submeter p\/ Revisão/i });
     expect(submitReviewBtn).toBeInTheDocument();
+    await waitFor(() => {
+      expect(submitReviewBtn).not.toBeDisabled();
+    });
 
     // Botão Publicar Versão ocultado no TopBar pois can_publish === false
     expect(screen.queryByTestId('topbar-publish-btn')).toBeNull();
@@ -237,6 +240,19 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
             headers: { 'content-type': 'application/json' },
           });
         }
+        if (url.endsWith('/lock')) {
+          return new Response(
+            JSON.stringify({
+              document_id: 'doc-42',
+              locked: true,
+              held_by_me: true,
+              can_acquire: true,
+              queue_count: 0,
+              in_queue: false,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
         if (url.endsWith('/save-draft')) {
           if (failSaveDraft) {
             return new Response(JSON.stringify({ detail: 'Conflito de versão detectado.' }), {
@@ -302,7 +318,10 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
       </>
     );
 
-    await screen.findByRole('button', { name: /Submeter p\/ Revisão/i });
+    const submitBtn = await screen.findByRole('button', { name: /Submeter p\/ Revisão/i });
+    await waitFor(() => {
+      expect(submitBtn).not.toBeDisabled();
+    });
 
     // 1) Falha ao salvar rascunho no TopBar -> Toast alert
     fireEvent.click(screen.getByRole('button', { name: /Salvar Rascunho/i }));
