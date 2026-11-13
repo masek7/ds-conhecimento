@@ -137,7 +137,7 @@ export function Sidebar() {
   const sidebarContent = (
     <div className="flex h-full w-[260px] flex-col bg-surface-secondary text-ink select-none">
       {/* 1. Cabeçalho Institucional da Marca DS Conhecimento */}
-      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border-default bg-surface px-4">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border-default bg-surface-secondary px-4">
         <Link
           to="/"
           title="Ir para o Acervo Corporativo"
@@ -394,7 +394,7 @@ export function Sidebar() {
                     ? 'bg-amber-500 animate-pulse'
                     : isHealthError
                       ? 'bg-red-600'
-                      : 'bg-slate-400'
+                      : 'bg-ink-muted'
               )}
             />
             <span>
@@ -433,7 +433,7 @@ export function Sidebar() {
         >
           <div
             data-testid="mobile-sidebar-backdrop"
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
             onClick={() => setMobileDrawerOpen(false)}
           />
           <aside className="relative z-10 flex h-full w-[260px] shrink-0 border-r border-border-default bg-surface-secondary shadow-xl">

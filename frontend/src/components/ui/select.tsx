@@ -81,7 +81,7 @@ export function Select({
         onClick={() => !disabled && setOpen((prev) => !prev)}
         className={cn(
           'ds-control flex w-full items-center justify-between gap-2 text-left text-sm transition-colors',
-          open && 'border-border-focus ring-2 ring-slate-400/20'
+          open && 'border-border-focus ring-2 ring-zinc-400/20'
         )}
       >
         <span className="flex min-w-0 items-center gap-2">

@@ -350,20 +350,20 @@ export function CascadeTree() {
             <div key={idx} className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 py-1">
                 <div className="flex flex-1 items-center gap-2">
-                  <div className="h-3.5 w-3.5 shrink-0 animate-pulse rounded bg-slate-200/80" />
-                  <div className="h-3 w-3/4 animate-pulse rounded bg-slate-200/80" />
+                  <div className="h-3.5 w-3.5 shrink-0 animate-pulse rounded bg-surface-tertiary" />
+                  <div className="h-3 w-3/4 animate-pulse rounded bg-surface-tertiary" />
                 </div>
-                <div className="h-4 w-5 shrink-0 animate-pulse rounded-full bg-slate-200/70" />
+                <div className="h-4 w-5 shrink-0 animate-pulse rounded-full bg-surface-tertiary" />
               </div>
               {idx === 0 ? (
                 <div className="ml-3.5 space-y-1.5 border-l border-border-default pl-2">
                   <div className="flex items-center gap-2 py-0.5">
-                    <div className="h-3 w-3 shrink-0 animate-pulse rounded bg-slate-200/70" />
-                    <div className="h-2.5 w-2/3 animate-pulse rounded bg-slate-200/70" />
+                    <div className="h-3 w-3 shrink-0 animate-pulse rounded bg-surface-tertiary" />
+                    <div className="h-2.5 w-2/3 animate-pulse rounded bg-surface-tertiary" />
                   </div>
                   <div className="flex items-center gap-2 py-0.5">
-                    <div className="h-3 w-3 shrink-0 animate-pulse rounded bg-slate-200/70" />
-                    <div className="h-2.5 w-1/2 animate-pulse rounded bg-slate-200/70" />
+                    <div className="h-3 w-3 shrink-0 animate-pulse rounded bg-surface-tertiary" />
+                    <div className="h-2.5 w-1/2 animate-pulse rounded bg-surface-tertiary" />
                   </div>
                 </div>
               ) : null}
@@ -443,7 +443,7 @@ export function CascadeTree() {
                   <div className="flex shrink-0 items-center gap-1.5">
                     <span
                       title={`${dept.document_count} ${dept.document_count === 1 ? 'procedimento' : 'procedimentos'}`}
-                      className="rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted"
+                      className="rounded-full bg-surface-tertiary px-1.5 py-0.5 text-[11px] font-medium text-ink-muted"
                     >
                       {dept.document_count}
                     </span>
@@ -455,7 +455,7 @@ export function CascadeTree() {
                         aria-controls={isExpanded ? deptListId : undefined}
                         aria-label={isExpanded ? `Recolher ${dept.name}` : `Expandir ${dept.name}`}
                         title={isExpanded ? 'Recolher departamento' : 'Expandir departamento'}
-                        className="flex h-6 w-6 items-center justify-center rounded p-1 text-ink-muted transition-colors hover:bg-slate-200/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                        className="flex h-6 w-6 items-center justify-center rounded p-1 text-ink-muted transition-colors hover:bg-surface-tertiary hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
                       >
                         <ChevronDown
                           className={cn(
@@ -524,7 +524,7 @@ export function CascadeTree() {
                             <div className="flex shrink-0 items-center gap-1.5">
                               <span
                                 title={`${cat.document_count} ${cat.document_count === 1 ? 'procedimento' : 'procedimentos'}`}
-                                className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-slate-900/5 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted"
+                                className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-surface-tertiary px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted"
                               >
                                 {cat.document_count}
                               </span>
@@ -542,7 +542,7 @@ export function CascadeTree() {
                                   title={
                                     isCatExpanded ? 'Recolher categoria' : 'Expandir categoria'
                                   }
-                                  className="flex h-5 w-5 items-center justify-center rounded p-0.5 text-ink-muted transition-colors hover:bg-slate-200/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                                  className="flex h-5 w-5 items-center justify-center rounded p-0.5 text-ink-muted transition-colors hover:bg-surface-tertiary hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
                                 >
                                   <ChevronDown
                                     className={cn(
@@ -608,7 +608,7 @@ export function CascadeTree() {
                                         className={cn(
                                           'ml-1 shrink-0 rounded px-1 font-mono text-[9.5px]',
                                           isDocActive
-                                            ? 'bg-white/20 text-brand-fg dark:bg-slate-900/15'
+                                            ? 'bg-white/20 text-brand-fg dark:bg-black/15'
                                             : 'bg-surface-tertiary text-ink-muted'
                                         )}
                                       >

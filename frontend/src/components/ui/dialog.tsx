@@ -39,7 +39,7 @@ export function Dialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="ds-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[1px]"
     >
       <div
         className={cn(

@@ -73,31 +73,31 @@
 :root.dark {
   color-scheme: dark;
 
-  /* Superfícies Neutras Escuras (Edição Preto Nobre & Carvão) */
-  --bg-app: #090d16;
-  --bg-surface: #111827;
-  --bg-elevated: #162032;
-  --bg-subtle: #1e293b;
-  --bg-muted: #334155;
-  --bg-sidebar: #0d1320;
+  /* Superfícies Neutras (Padrão Modern Dark / VS Code & Grafite Neutro) */
+  --bg-app: #191a1b;
+  --bg-surface: #1e1e1e;
+  --bg-elevated: #252526;
+  --bg-subtle: #252526;
+  --bg-muted: #2f3033;
+  --bg-sidebar: #191a1b;
 
-  /* Bordas e Divisores */
-  --border-subtle: #1e293b;
-  --border-default: #334155;
-  --border-strong: #475569;
+  /* Bordas e Divisores Neutros */
+  --border-subtle: #2b2b2e;
+  --border-default: #343538;
+  --border-strong: #48494d;
 
-  /* Tipografia e Hierarquia */
-  --text-primary: #f8fafc;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --text-subtle: #64748b;
+  /* Tipografia Suave (cinza claro #d4d4d4 para reduzir contraste excessivo) */
+  --text-primary: #d4d4d4;
+  --text-secondary: #b3b3b8;
+  --text-muted: #85858a;
+  --text-subtle: #66666b;
 
-  /* Destaque Monocromático Invertido (Marfim / Prata Nobre sobre Carvão) */
-  --accent-primary: #f8fafc;
-  --accent-primary-hover: #e2e8f0;
-  --accent-fg: #0f172a;
-  --accent-subtle: #1e293b;
-  --accent-border: #334155;
+  /* Destaque Monocromático Suavizado */
+  --accent-primary: #d4d4d4;
+  --accent-primary-hover: #e2e2e2;
+  --accent-fg: #181819;
+  --accent-subtle: #252526;
+  --accent-border: #38393d;
 
   /* Semântica de Governança no Modo Escuro */
   --status-published-bg: rgba(16, 185, 129, 0.14);
