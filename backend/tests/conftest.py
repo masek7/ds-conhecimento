@@ -1,19 +1,26 @@
+"""Configuração global do Pytest para isolar os testes do banco `manuais.db` e do `storage/` real."""
+
 import os
-import sys
+import shutil
 import tempfile
 from pathlib import Path
 
-# Configura banco de dados e storage temporário e portável para toda a suíte de testes
-TEST_TEMP_DIR = Path(tempfile.gettempdir()) / "ds_conhecimento_tests"
-TEST_TEMP_DIR.mkdir(parents=True, exist_ok=True)
-TEST_DB_PATH = TEST_TEMP_DIR / "test_suite_global.db"
-TEST_STORAGE_PATH = TEST_TEMP_DIR / "test_storage"
-TEST_STORAGE_PATH.mkdir(parents=True, exist_ok=True)
+_TEST_ROOT_DIR = Path(tempfile.mkdtemp(prefix="ds_conhecimento_test_"))
+_TEST_DB_PATH = _TEST_ROOT_DIR / "test_manuais.db"
+_TEST_STORAGE_DIR = _TEST_ROOT_DIR / "storage"
+_TEST_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
-os.environ["TESTING"] = "1"
-os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH.as_posix()}"
-os.environ["STORAGE_PATH"] = str(TEST_STORAGE_PATH)
+# Define DATABASE_URL e STORAGE_PATH antes que qualquer módulo importe app.core.config/database
+os.environ.setdefault("TESTING", "1")
+os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH.as_posix()}"
+os.environ["STORAGE_PATH"] = str(_TEST_STORAGE_DIR)
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
+
+def pytest_sessionfinish(session, exitstatus):
+    """Remove o diretório temporário de testes ao final da execução."""
+    try:
+        from app.core.database import engine
+        engine.dispose()
+    except Exception:
+        pass
+    shutil.rmtree(_TEST_ROOT_DIR, ignore_errors=True)

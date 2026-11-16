@@ -1,15 +1,20 @@
 import io
 import re
-from typing import List
+from pathlib import Path
+from typing import List, Optional
+from PIL import Image as PILImage, ImageOps
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    KeepTogether, HRFlowable, ListFlowable, ListItem
+    KeepTogether, HRFlowable, ListFlowable, ListItem, Image as RLImage
 )
 from reportlab.pdfgen import canvas
+
+from app.models.entities import Media
+from app.modules.importer.service import STORAGE_MEDIA_DIR
 
 class NumberedCanvas(canvas.Canvas):
     """
@@ -70,10 +75,122 @@ class NumberedCanvas(canvas.Canvas):
         self.drawRightString(A4[0] - 20 * mm, 11 * mm, page_str)
 
 
-def parse_markdown_to_flowables(md_text: str, styles: dict) -> List:
+_MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_HTML_IMG_RE = re.compile(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\'][^>]*>', re.IGNORECASE)
+_HTML_ALT_RE = re.compile(r'\balt=["\']([^"\']*)["\']', re.IGNORECASE)
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+_MEDIA_API_RE = re.compile(r"/api/media/([A-Za-z0-9_-]+)")
+
+
+def _format_inline_markdown(text: str) -> str:
+    """Converte negrito, itálico, código inline e links Markdown para markup ReportLab."""
+    formatted = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+    formatted = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", formatted)
+    formatted = re.sub(r"`([^`]+)`", r'<font name="Courier">\1</font>', formatted)
+
+    def _replace_link(match: re.Match) -> str:
+        label = match.group(1).strip()
+        url = match.group(2).strip()
+        if url.startswith("/api/media/"):
+            return f"<b>{label}</b>"
+        return f'<u><font color="#1D4ED8">{label}</font></u>'
+
+    return _MD_LINK_RE.sub(_replace_link, formatted)
+
+
+def _resolve_media_image_path(
+    media_url: str,
+    db_session,
+    doc_id: Optional[str] = None,
+) -> Optional[Path]:
+    """Resolve uma URL `/api/media/<id>` para o arquivo físico em `STORAGE_MEDIA_DIR`."""
+    if not db_session:
+        return None
+    m = _MEDIA_API_RE.search(media_url)
+    if not m:
+        return None
+    media_id = m.group(1)
+
+    query = db_session.query(Media).filter(Media.id == media_id)
+    if doc_id:
+        query = query.filter(Media.document_id == doc_id)
+    media_record = query.first()
+    if media_record and media_record.storage_key:
+        candidate = STORAGE_MEDIA_DIR / media_record.storage_key
+        if candidate.is_file():
+            return candidate
+
+    safe_id = Path(media_id).name
+    for fallback in STORAGE_MEDIA_DIR.glob(f"{safe_id}*"):
+        if fallback.is_file():
+            return fallback
+    return None
+
+
+def _build_image_flowables(
+    media_url: str,
+    alt_text: str,
+    styles: dict,
+    db_session,
+    doc_id: Optional[str] = None,
+) -> List:
+    """Carrega, orienta e redimensiona proporcionalmente a imagem para caber na página A4."""
+    img_path = _resolve_media_image_path(media_url, db_session, doc_id)
+    if not img_path:
+        label = alt_text.strip() or "Imagem"
+        return [
+            Paragraph(
+                f'<i><font color="#64748B">[Imagem indisponível: {label}]</font></i>',
+                styles["Body"],
+            ),
+            Spacer(1, 2 * mm),
+        ]
+
+    try:
+        with PILImage.open(img_path) as raw_img:
+            pil_img = ImageOps.exif_transpose(raw_img)
+            if pil_img.mode not in ("RGB", "RGBA"):
+                pil_img = pil_img.convert("RGBA" if "A" in pil_img.getbands() else "RGB")
+            orig_w_px, orig_h_px = pil_img.size
+            img_buffer = io.BytesIO()
+            pil_img.save(img_buffer, format="PNG")
+            img_buffer.seek(0)
+    except Exception:
+        label = alt_text.strip() or "Imagem"
+        return [
+            Paragraph(
+                f'<i><font color="#64748B">[Não foi possível renderizar a imagem: {label}]</font></i>',
+                styles["Body"],
+            ),
+            Spacer(1, 2 * mm),
+        ]
+
+    if orig_w_px <= 0 or orig_h_px <= 0:
+        return []
+
+    max_w = A4[0] - 40 * mm
+    max_h = 195 * mm
+    # Converte pixels (96 DPI padrão de tela) para pontos PDF (72 DPI)
+    nat_w = orig_w_px * 0.75
+    nat_h = orig_h_px * 0.75
+    scale = min(max_w / nat_w, max_h / nat_h, 1.0)
+    draw_w = nat_w * scale
+    draw_h = nat_h * scale
+
+    rl_img = RLImage(img_buffer, width=draw_w, height=draw_h)
+    rl_img.hAlign = "CENTER"
+    return [Spacer(1, 2 * mm), rl_img, Spacer(1, 3 * mm)]
+
+
+def parse_markdown_to_flowables(
+    md_text: str,
+    styles: dict,
+    db_session=None,
+    doc_id: Optional[str] = None,
+) -> List:
     """
     Converte Markdown em elementos Flowables do ReportLab mantendo a tipografia
-    e hierarquia do DS Conhecimento Black Edition.
+    e hierarquia do DS Conhecimento Black Edition, incluindo imagens e anexos.
     """
     flowables = []
     lines = md_text.splitlines()
@@ -185,8 +302,7 @@ def parse_markdown_to_flowables(md_text: str, styles: dict) -> List:
             list_items = []
             while i < len(lines) and re.match(r"^\s*[-*]\s+", lines[i]):
                 raw_item = re.sub(r"^\s*[-*]\s+", "", lines[i]).strip()
-                raw_item = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", raw_item)
-                raw_item = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", raw_item)
+                raw_item = _format_inline_markdown(raw_item)
                 p = Paragraph(f"• &nbsp; {raw_item}", styles["Body"])
                 list_items.append(p)
                 i += 1
@@ -195,12 +311,29 @@ def parse_markdown_to_flowables(md_text: str, styles: dict) -> List:
             flowables.append(Spacer(1, 2 * mm))
             continue
 
-        # Parágrafo normal
-        para_text = line
-        para_text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", para_text)
-        para_text = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", para_text)
-        para_text = re.sub(r"`([^`]+)`", r'<font name="Courier">\1</font>', para_text)
+        # Imagens Markdown (![alt](url)) ou HTML (<img src="...">)
+        if _MD_IMAGE_RE.search(line) or _HTML_IMG_RE.search(line):
+            normalized_line = _HTML_IMG_RE.sub(
+                lambda m: f"![{(_HTML_ALT_RE.search(m.group(0)).group(1) if _HTML_ALT_RE.search(m.group(0)) else 'Imagem')}]({m.group(1)})",
+                line,
+            )
+            cursor = 0
+            for match in _MD_IMAGE_RE.finditer(normalized_line):
+                before_text = normalized_line[cursor:match.start()].strip()
+                if before_text:
+                    flowables.append(Paragraph(_format_inline_markdown(before_text), styles["Body"]))
+                alt_text = match.group(1)
+                img_url = match.group(2)
+                flowables.extend(_build_image_flowables(img_url, alt_text, styles, db_session, doc_id))
+                cursor = match.end()
+            after_text = normalized_line[cursor:].strip()
+            if after_text:
+                flowables.append(Paragraph(_format_inline_markdown(after_text), styles["Body"]))
+            i += 1
+            continue
 
+        # Parágrafo normal
+        para_text = _format_inline_markdown(line)
         flowables.append(Paragraph(para_text, styles["Body"]))
         i += 1
 
@@ -406,7 +539,12 @@ def generate_document_pdf(doc, version, department, category, db_session) -> byt
     # =========================================================================
     # 3. CORPO DO DOCUMENTO (MARKDOWN PARSING)
     # =========================================================================
-    content_flowables = parse_markdown_to_flowables(version.content_markdown, styles)
+    content_flowables = parse_markdown_to_flowables(
+        version.content_markdown,
+        styles,
+        db_session=db_session,
+        doc_id=doc.id,
+    )
     elements.extend(content_flowables)
 
     # Constrói documento com NumberedCanvas
