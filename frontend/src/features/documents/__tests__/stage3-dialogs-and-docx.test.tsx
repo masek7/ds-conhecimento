@@ -27,7 +27,7 @@ const ACTIVE_DOC = {
   id: 'doc-1',
   title: 'POP-ERP-001',
   slug: 'POP-ERP-001',
-  status: 'in_review' as const,
+  status: 'draft' as const,
   department: { id: '1', name: 'Tecnologia da Informação', slug: 'ti' },
   category: { id: '11', name: 'ERP Corporativo', slug: 'erp-corporativo' },
   owner: 'Carlos Silva',

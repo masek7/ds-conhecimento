@@ -29,11 +29,6 @@ const DEMO_HOMOLOGATION_PROFILES = [
     role: 'Editor de TI',
   },
   {
-    username: 'renata.alves',
-    label: 'Renata Alves',
-    role: 'Revisora de TI',
-  },
-  {
     username: 'joao.santos',
     label: 'João Santos',
     role: 'Leitor Geral',

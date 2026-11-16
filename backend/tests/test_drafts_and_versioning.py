@@ -159,7 +159,7 @@ class TestDraftsAndVersioning(unittest.TestCase):
         self.assertEqual(del_res["draft_id"], draft_b["id"])
         self.assertIsNone(self.db.query(DocumentDraft).filter_by(id=draft_b["id"]).first())
 
-    def test_draft_is_private_to_author_until_submitted_for_review(self):
+    def test_draft_is_private_to_author(self):
         pub_ver = self.db.query(DocumentVersion).filter_by(id=self.doc.published_version_id).first()
         reader_user = self.db.query(User).filter_by(username="joao.santos").first()
 
@@ -188,26 +188,7 @@ class TestDraftsAndVersioning(unittest.TestCase):
             get_document_draft(doc_id=self.doc.id, draft_id=draft["id"], user=self.admin, db=self.db)
         self.assertEqual(ctx_priv.exception.status_code, 403)
 
-        # Quando submetido para revisão ('in_review'), admin/publicador passa a ver, mas Leitor continua sem ver
-        update_document_draft(
-            doc_id=self.doc.id,
-            draft_id=draft["id"],
-            req=CreateOrUpdateDraftRequest(
-                title=self.doc.title,
-                content_markdown="# Rascunho em Revisão",
-                status="in_review",
-            ),
-            user=self.gestora_ti,
-            db=self.db,
-        )
-        admin_details_review = get_document_details(
-            dept_slug=self.doc.department.slug,
-            doc_slug=self.doc.slug,
-            user=self.admin,
-            db=self.db,
-        )
-        self.assertEqual(len(admin_details_review["drafts"]), 1)
-
+        # Leitor também nunca vê rascunhos
         if reader_user:
             reader_details = get_document_details(
                 dept_slug=self.doc.department.slug,

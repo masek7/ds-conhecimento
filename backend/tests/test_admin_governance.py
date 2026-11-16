@@ -56,7 +56,7 @@ class TestAdminGovernance(unittest.TestCase):
         """Critério 1: Administrador lista todos os usuários com papéis e departamentos."""
         users_list = admin_list_users(current_user=self.admin, db=self.db)
         self.assertIsInstance(users_list, list)
-        self.assertGreaterEqual(len(users_list), 6)
+        self.assertGreaterEqual(len(users_list), 5)
         usernames = [u["username"] for u in users_list]
         self.assertIn("admin", usernames)
         self.assertIn("mariana.costa", usernames)
@@ -90,7 +90,7 @@ class TestAdminGovernance(unittest.TestCase):
             is_active=True,
             global_role="Leitor",
             departments=["financeiro"],
-            department_roles={"financeiro": "Revisor"}
+            department_roles={"financeiro": "Editor"}
         )
         res = admin_create_user(req=req, current_user=self.admin, db=self.db)
         self.assertEqual(res["username"], "roberto.almeida")

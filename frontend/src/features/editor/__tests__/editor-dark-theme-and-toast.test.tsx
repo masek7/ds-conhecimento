@@ -163,10 +163,10 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
     );
 
     // Aguarda carregamento do editor e aquisição do lock
-    const submitReviewBtn = await screen.findByRole('button', { name: /Submeter p\/ Revisão/i });
-    expect(submitReviewBtn).toBeInTheDocument();
+    const classificationBtn = await screen.findByRole('button', { name: /Setor \/ Depto/i });
+    expect(classificationBtn).toBeInTheDocument();
     await waitFor(() => {
-      expect(submitReviewBtn).not.toBeDisabled();
+      expect(classificationBtn).not.toBeDisabled();
     });
 
     // Botão Publicar Versão ocultado no TopBar pois can_publish === false
@@ -186,14 +186,8 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
 
     // Toast institucional de sucesso em vez de alert()
     expect(await screen.findByText('Rascunho salvo')).toBeInTheDocument();
-
-    // Submeter p/ Revisão no rodapé operacional deve atingir POST /transition com { target_status: 'in_review' }
-    fireEvent.click(submitReviewBtn);
-
-    await waitFor(() => {
-      expect(transitionUrl).toContain('/api/documents/doc-42/transition');
-    });
-    expect(transitionBody).toEqual({ target_status: 'in_review' });
+    expect(transitionUrl).toBe('');
+    expect(transitionBody).toBeNull();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -327,19 +321,14 @@ describe('Editor Contracts, RBAC, Dark Theme & Toast Notifications', () => {
       </>
     );
 
-    const submitBtn = await screen.findByRole('button', { name: /Submeter p\/ Revisão/i });
+    const classificationBtn = await screen.findByRole('button', { name: /Setor \/ Depto/i });
     await waitFor(() => {
-      expect(submitBtn).not.toBeDisabled();
+      expect(classificationBtn).not.toBeDisabled();
     });
 
     // 1) Falha ao salvar rascunho no TopBar -> Toast alert
     fireEvent.click(screen.getByRole('button', { name: /Salvar Rascunho/i }));
     expect(await screen.findByText('Conflito de versão detectado.')).toBeInTheDocument();
-
-    // 2) Falha ao submeter para revisão (após save-draft suceder) -> Toast alert
-    failSaveDraft = false;
-    fireEvent.click(screen.getByRole('button', { name: /Submeter p\/ Revisão/i }));
-    expect(await screen.findByText('Transição editorial negada.')).toBeInTheDocument();
 
     unmount();
 

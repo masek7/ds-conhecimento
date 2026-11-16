@@ -5,7 +5,6 @@ export type BadgeVariant =
   | 'default'
   | 'published'
   | 'review'
-  | 'in_review'
   | 'draft'
   | 'archived'
   | 'danger';
@@ -18,7 +17,6 @@ const badgeVariantClasses: Record<BadgeVariant, string> = {
   default: 'bg-surface-tertiary text-ink-secondary border-border-default',
   published: 'bg-success-bg text-success border-emerald-200 dark:border-emerald-500/30',
   review: 'bg-warning-bg text-warning border-amber-200 dark:border-amber-500/30',
-  in_review: 'bg-warning-bg text-warning border-amber-200 dark:border-amber-500/30',
   draft: 'bg-info-bg text-info border-blue-200 dark:border-blue-500/30',
   archived: 'bg-surface-tertiary text-ink-muted border-border-default',
   danger: 'bg-danger-bg text-danger border-red-200 dark:border-red-500/30',

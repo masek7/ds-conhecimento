@@ -65,13 +65,8 @@ def check_document_access(user: User, document: Document, action: str, db: Sessi
 
     # 3. Papel Departamental
     dept_roles = perms_info["department_roles"].get(document.department_id, [])
-    if "Gestor de Departamento" in dept_roles:
-        return True
-    if "Editor" in dept_roles:
-        if action in ["view", "edit", "create", "comment"]:
-            return True
-    if "Revisor" in dept_roles:
-        if action in ["view", "review", "comment"]:
+    if "Gestor de Departamento" in dept_roles or "Editor" in dept_roles:
+        if action in ["view", "edit", "create", "publish", "delete", "comment", "archive"]:
             return True
 
     # 4. Papel Global

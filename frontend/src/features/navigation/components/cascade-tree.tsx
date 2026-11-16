@@ -93,13 +93,6 @@ function getEditorialStatusMeta(status?: string): {
       title: 'Status: Rascunho',
     };
   }
-  if (status === 'in_review') {
-    return {
-      label: 'Em revisão',
-      dotClass: 'bg-amber-500',
-      title: 'Status: Em revisão',
-    };
-  }
   return null;
 }
 

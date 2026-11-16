@@ -16,7 +16,7 @@ if os.environ.get("TESTING") != "1":
     try:
         Base.metadata.create_all(bind=engine)
         if settings.ENVIRONMENT not in ("production", "prod") or os.getenv("AUTO_SEED_IN_PROD") == "1":
-            seed_database()
+            seed_database(force=False)
     except Exception as e:
         print(f"Aviso durante inicialização do banco: {e}")
 

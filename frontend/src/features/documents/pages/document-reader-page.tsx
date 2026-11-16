@@ -10,6 +10,7 @@ import {
   MessageSquarePlus,
   FileEdit,
   Send,
+  Pencil,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,7 @@ import {
   type DocumentDetails,
 } from '@/features/documents/api/documents-api';
 import { StaleDraftDialog } from '@/features/documents/components/stale-draft-dialog';
+import { ChangeClassificationDialog } from '@/features/documents/components/change-classification-dialog';
 import { renderMarkdownToHtml } from '@/features/editor/config/markdown-engine';
 import {
   stripDuplicateDocumentHeader,
@@ -52,6 +54,7 @@ export function DocumentReaderPage() {
   const draftId = searchParams.get('draftId');
   const [isStaleDialogOpen, setIsStaleDialogOpen] = React.useState(false);
   const [isDraftActionPending, setIsDraftActionPending] = React.useState(false);
+  const [isClassificationDialogOpen, setIsClassificationDialogOpen] = React.useState(false);
   const {
     setActiveDocument,
     historicalSnapshotVersion,
@@ -518,6 +521,19 @@ export function DocumentReaderPage() {
                     <span className="font-medium text-ink">{document.owner}</span>
                   </div>
                 ) : null}
+
+                {document.can_edit ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsClassificationDialogOpen(true)}
+                    aria-label="Alterar departamento e categoria"
+                    title="Alterar departamento e categoria deste procedimento"
+                    className="inline-flex items-center gap-1 rounded-md border border-border-default bg-surface-secondary/70 px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-tertiary hover:text-ink"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    <span>Alterar setor/depto</span>
+                  </button>
+                ) : null}
               </div>
 
               {/* 6. Tags */}
@@ -652,6 +668,34 @@ export function DocumentReaderPage() {
         onDeleteDraft={handleDeleteDraftFromReader}
         onClose={() => setIsStaleDialogOpen(false)}
       />
+
+      {isClassificationDialogOpen ? (
+        <ChangeClassificationDialog
+          open={isClassificationDialogOpen}
+          documentId={document.id}
+          documentTitle={document.title}
+          currentDepartmentId={document.department.id}
+          currentDepartmentSlug={document.department.slug}
+          currentCategoryId={document.category?.id ?? null}
+          onSuccess={async (res) => {
+            toast.success(
+              'Classificação atualizada',
+              `${res.department.name} • ${res.category.name}`
+            );
+            await queryClient.invalidateQueries({ queryKey: ['navigation'] });
+            await queryClient.invalidateQueries({ queryKey: ['documents'] });
+            await queryClient.invalidateQueries({ queryKey: ['document'] });
+            if (res.department.slug !== document.department.slug) {
+              const query = searchParams.toString();
+              navigate(
+                `/documents/${res.department.slug}/${res.slug}${query ? `?${query}` : ''}`,
+                { replace: true }
+              );
+            }
+          }}
+          onClose={() => setIsClassificationDialogOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

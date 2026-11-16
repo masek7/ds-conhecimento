@@ -2,7 +2,7 @@
 // DS Conhecimento — Contratos Tipados da API FastAPI (backend/app/api.py)
 // ============================================================================
 
-export type DocumentStatus = 'draft' | 'in_review' | 'published';
+export type DocumentStatus = 'draft' | 'published';
 
 export type RoleName = 'reader' | 'editor' | 'reviewer' | 'approver' | 'admin';
 

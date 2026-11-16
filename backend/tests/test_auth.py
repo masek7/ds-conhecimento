@@ -171,7 +171,7 @@ class TestAuthAcceptance(unittest.TestCase):
     def test_11_login_cookie_and_all_demo_profiles(self):
         """Critério 11: Todos os 6 perfis padrão homologados e suporte a cookie ds_auth_token."""
         from fastapi import Response
-        demo_users = ["admin", "mariana.costa", "fernanda.souza", "lucas.mendes", "renata.alves", "joao.santos"]
+        demo_users = ["admin", "mariana.costa", "fernanda.souza", "lucas.mendes", "joao.santos"]
         for u in demo_users:
             resp = Response()
             res = login(LoginRequest(username=u, password="Demo1234!"), db=self.db, response=resp)

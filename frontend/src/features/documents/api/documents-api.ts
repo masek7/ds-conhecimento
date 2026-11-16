@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient, ApiError } from '@/lib/api-client';
 
-export type DocumentStatus = 'draft' | 'in_review' | 'published' | 'archived';
+export type DocumentStatus = 'draft' | 'published' | 'archived';
 
 export interface CatalogDocument {
   id: string;
@@ -38,7 +38,7 @@ export interface DocumentVersionSummary {
 export interface DocumentDraftSummary {
   id: string;
   title: string;
-  status: 'draft' | 'in_review';
+  status: 'draft';
   author_user_id: string;
   author_name: string;
   base_version_id?: string | null;
@@ -409,7 +409,7 @@ export async function createDocumentDraftApi(
     content_markdown: string;
     change_summary?: string;
     base_version_number?: number | null;
-    status?: 'draft' | 'in_review';
+    status?: 'draft';
   }
 ): Promise<DocumentDraftDetails> {
   return apiClient.post<DocumentDraftDetails>(
@@ -425,7 +425,7 @@ export async function updateDocumentDraftApi(
     title?: string;
     content_markdown: string;
     change_summary?: string;
-    status?: 'draft' | 'in_review';
+    status?: 'draft';
   }
 ): Promise<DocumentDraftDetails> {
   return apiClient.put<DocumentDraftDetails>(
@@ -461,5 +461,31 @@ export async function deleteDocumentDraftApi(
 ): Promise<{ message: string; draft_id: string }> {
   return apiClient.delete<{ message: string; draft_id: string }>(
     `/api/documents/${encodeURIComponent(docId)}/drafts/${encodeURIComponent(draftId)}`
+  );
+}
+
+
+export interface UpdateDocumentClassificationResponse {
+  message: string;
+  slug: string;
+  department: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  category: {
+    id: string | null;
+    name: string;
+    slug: string;
+  };
+}
+
+export async function updateDocumentClassificationApi(
+  docId: string,
+  payload: { department_id: string; category_id: string | null }
+): Promise<UpdateDocumentClassificationResponse> {
+  return apiClient.patch<UpdateDocumentClassificationResponse>(
+    `/api/documents/${encodeURIComponent(docId)}/classification`,
+    payload
   );
 }

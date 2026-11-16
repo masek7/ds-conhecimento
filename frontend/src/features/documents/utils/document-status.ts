@@ -7,7 +7,6 @@ export interface DocumentStatusMeta {
 
 const STATUS_META_MAP: Record<string, DocumentStatusMeta> = {
   published: { label: 'Publicado', badgeVariant: 'published' },
-  in_review: { label: 'Em revisão', badgeVariant: 'in_review' },
   draft: { label: 'Rascunho', badgeVariant: 'draft' },
   archived: { label: 'Arquivado', badgeVariant: 'archived' },
 };

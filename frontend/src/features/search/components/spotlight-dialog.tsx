@@ -27,7 +27,6 @@ import { cn } from '@/lib/utils';
 const SPOTLIGHT_STATUS_OPTIONS = [
   { id: 'all', label: 'Todos os status' },
   { id: 'published', label: 'Publicado' },
-  { id: 'in_review', label: 'Em revisão' },
   { id: 'draft', label: 'Rascunho' },
   { id: 'archived', label: 'Arquivado' },
 ] as const;

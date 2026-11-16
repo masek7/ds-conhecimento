@@ -88,20 +88,14 @@ class TestOpcaoDNavigationAndEditor(unittest.TestCase):
             save_document_draft(doc_id=doc.id, req=conflict_req, user=self.tecnico_ti, db=self.db)
         self.assertEqual(cm.exception.status_code, 409)
 
-        # 5. Técnico submete o rascunho para revisão da gerência
-        trans_req = TransitionRequest(target_status="in_review")
-        transition_document(doc_id=doc.id, req=trans_req, user=self.tecnico_ti, db=self.db)
-        self.db.refresh(doc)
-        self.assertEqual(doc.status, "in_review")
-
-        # 6. Técnico tenta publicar diretamente (sem permissão de publicação) -> Deve ser 403 Forbidden
+        # 5. Leitor tenta publicar -> Deve ser 403 Forbidden
         pub_req = TransitionRequest(target_status="published")
         with self.assertRaises(HTTPException) as cm_pub:
-            transition_document(doc_id=doc.id, req=pub_req, user=self.tecnico_ti, db=self.db)
+            transition_document(doc_id=doc.id, req=pub_req, user=self.leitor, db=self.db)
         self.assertEqual(cm_pub.exception.status_code, 403)
 
-        # 7. Administrador aprova e publica a versão
-        transition_document(doc_id=doc.id, req=pub_req, user=self.admin, db=self.db)
+        # 6. Editor publica a versão diretamente no seu departamento
+        transition_document(doc_id=doc.id, req=pub_req, user=self.tecnico_ti, db=self.db)
         self.db.refresh(doc)
         self.assertEqual(doc.status, "published")
 

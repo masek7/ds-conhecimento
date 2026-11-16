@@ -5,7 +5,7 @@ export interface NavTreeDocumentItem {
   id: string;
   title: string;
   slug: string;
-  status: 'draft' | 'in_review' | 'published' | 'archived';
+  status: 'draft' | 'published' | 'archived';
   version: string;
   department_slug: string;
 }

@@ -387,7 +387,7 @@ describe('Etapa 2C — Consolidação da Árvore de Navegação em Cascata', () 
   });
 
   describe('Indicadores de Status Editorial e Acessibilidade', () => {
-    it('exibe indicadores apenas para draft e in_review com tooltip e descrição acessível', async () => {
+    it('exibe indicador apenas para draft com tooltip e descrição acessível', async () => {
       fetchMock.mockImplementation(
         async () =>
           new Response(JSON.stringify(SAMPLE_TREE), {
@@ -410,11 +410,9 @@ describe('Etapa 2C — Consolidação da Árvore de Navegação em Cascata', () 
       expect(draftIndicator).toHaveAttribute('title', 'Status: Rascunho');
       expect(draftLink).toHaveTextContent('(Rascunho)');
 
-      // In Review: ponto âmbar com tooltip e texto acessível
+      // Status removido (in_review): sem indicador
       const reviewLink = screen.getByRole('link', { name: /POP-ERP-003: Revisão Contábil/i });
-      const reviewIndicator = within(reviewLink).getByTestId('doc-status-indicator-in_review');
-      expect(reviewIndicator).toHaveAttribute('title', 'Status: Em revisão');
-      expect(reviewLink).toHaveTextContent('(Em revisão)');
+      expect(within(reviewLink).queryByTestId(/doc-status-indicator/i)).toBeNull();
 
       // Sem status: nenhum indicador inferido
       const noStatusLink = screen.getByRole('link', { name: /PRO-RH-001: Integração Sem Status/i });

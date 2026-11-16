@@ -173,7 +173,12 @@ class RebaseDraftRequest(BaseModel):
     title: Optional[str] = None
 
 class TransitionRequest(BaseModel):
-    target_status: str  # draft, in_review, published, archived
+    target_status: str  # draft, published, archived
+
+
+class UpdateDocumentClassificationRequest(BaseModel):
+    department_id: str
+    category_id: Optional[str] = None
 
 class AddCommentRequest(BaseModel):
     body: str
@@ -602,20 +607,20 @@ def list_documents(
         if c:
             query = query.filter(Document.category_id == c.id)
     if status:
-        if status in ("draft", "in_review"):
+        if status == "draft":
             draft_doc_ids = [
                 row[0]
                 for row in db.query(DocumentDraft.document_id)
-                .filter(DocumentDraft.status == status)
+                .filter(DocumentDraft.status == "draft")
                 .distinct()
                 .all()
             ]
             if draft_doc_ids:
                 query = query.filter(
-                    or_(Document.status == status, Document.id.in_(draft_doc_ids))
+                    or_(Document.status == "draft", Document.id.in_(draft_doc_ids))
                 )
             else:
-                query = query.filter(Document.status == status)
+                query = query.filter(Document.status == "draft")
         else:
             query = query.filter(Document.status == status)
 
@@ -650,9 +655,6 @@ def list_documents(
         ]
         if status == "draft" and doc.status != "draft":
             if not any(dr.status == "draft" for dr in doc_drafts):
-                continue
-        if status == "in_review" and doc.status != "in_review":
-            if not any(dr.status == "in_review" for dr in doc_drafts):
                 continue
 
         latest_draft = doc_drafts[0] if doc_drafts else None
@@ -1069,11 +1071,6 @@ def transition_document(
         doc.published_version_id = latest_ver.id
         doc.status = "published"
         action_name = "DOCUMENT_PUBLISH"
-    elif target == "in_review":
-        if not check_document_access(user, doc, "edit", db):
-            raise HTTPException(status_code=403, detail="Sem permissão para submeter revisão")
-        doc.status = "in_review"
-        action_name = "DOCUMENT_SUBMIT_REVIEW"
     elif target == "draft":
         if not check_document_access(user, doc, "edit", db):
             raise HTTPException(status_code=403, detail="Sem permissão para reabrir rascunho")
@@ -1095,30 +1092,132 @@ def transition_document(
         details={"new_status": doc.status, "published_version_id": doc.published_version_id}
     )
     db.add(audit)
-    if target in ("in_review", "published", "archived"):
+    if target in ("published", "archived"):
         db.query(DocumentLock).filter_by(document_id=doc.id, user_id=user.id).delete()
     db.commit()
 
     return {"message": f"Documento alterado para status '{doc.status}'", "status": doc.status}
 
 
+@api_router.patch("/documents/{doc_id}/classification")
+def update_document_classification(
+    doc_id: str,
+    req: UpdateDocumentClassificationRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Altera o departamento e/ou categoria (setor) de um procedimento existente."""
+    doc = db.query(Document).filter_by(id=doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+    if not check_document_access(user, doc, "edit", db):
+        raise HTTPException(
+            status_code=403,
+            detail="Você não tem permissão para alterar o departamento ou categoria deste documento",
+        )
+
+    now = datetime.now(timezone.utc)
+    active_lock = _cleanup_expired_lock(db, doc.id, now)
+    if active_lock and active_lock.user_id != user.id:
+        raise HTTPException(
+            status_code=423,
+            detail=_build_lock_status_payload(db, doc.id, user, now, lock=active_lock),
+        )
+
+    target_dept = db.query(Department).filter_by(id=req.department_id).first()
+    if not target_dept:
+        raise HTTPException(status_code=404, detail="Departamento de destino não encontrado")
+    if not target_dept.is_active:
+        raise HTTPException(status_code=400, detail="Departamento de destino está inativo")
+
+    if target_dept.id != doc.department_id:
+        perms_info = get_user_effective_permissions(user, db)
+        user_dept_ids = {m.department_id for m in user.departments}
+        has_target_access = (
+            perms_info["is_admin"]
+            or target_dept.id in perms_info["department_roles"]
+            or target_dept.id in user_dept_ids
+        )
+        if not has_target_access:
+            raise HTTPException(
+                status_code=403,
+                detail="Você não possui vínculo ou permissão no departamento de destino selecionado",
+            )
+        collision = (
+            db.query(Document)
+            .filter(
+                Document.department_id == target_dept.id,
+                Document.slug == doc.slug,
+                Document.id != doc.id,
+            )
+            .first()
+        )
+        if collision:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Já existe um procedimento com o código '{doc.slug}' no departamento '{target_dept.name}'.",
+            )
+
+    target_category = None
+    if req.category_id:
+        target_category = db.query(Category).filter_by(id=req.category_id).first()
+        if not target_category:
+            raise HTTPException(status_code=404, detail="Categoria selecionada não encontrada")
+        if target_category.department_id is not None and target_category.department_id != target_dept.id:
+            raise HTTPException(
+                status_code=400,
+                detail="A categoria selecionada pertence a outro departamento",
+            )
+
+    old_dept_id = doc.department_id
+    old_cat_id = doc.category_id
+
+    doc.department_id = target_dept.id
+    doc.category_id = target_category.id if target_category else None
+    doc.updated_at = now
+
+    db.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="DOCUMENT_CLASSIFICATION_UPDATE",
+            target_type="document",
+            target_id=doc.id,
+            details={
+                "old_department_id": old_dept_id,
+                "new_department_id": doc.department_id,
+                "old_category_id": old_cat_id,
+                "new_category_id": doc.category_id,
+            },
+        )
+    )
+    db.commit()
+
+    return {
+        "message": "Departamento e categoria atualizados com sucesso.",
+        "slug": doc.slug,
+        "department": {
+            "id": target_dept.id,
+            "name": target_dept.name,
+            "slug": target_dept.slug,
+        },
+        "category": {
+            "id": target_category.id if target_category else None,
+            "name": target_category.name if target_category else "Geral",
+            "slug": target_category.slug if target_category else "geral",
+        },
+    }
+
+
 def _can_view_draft(user: User, doc: Document, draft: DocumentDraft, db: Session) -> bool:
     """
     Visibilidade estrita de rascunho:
-    - Enquanto status == 'draft': somente o autor do rascunho pode vê-lo.
-    - Quando submetido para revisão ('in_review'): autor + editores/revisores/publicadores do documento.
+    - Somente o autor do rascunho pode vê-lo enquanto não for publicado.
     - Leitores comuns nunca veem rascunhos.
     """
     if not check_document_access(user, doc, "view", db):
         return False
-    if draft.author_user_id == user.id:
-        return True
-    if draft.status == "in_review" and (
-        check_document_access(user, doc, "publish", db)
-        or check_document_access(user, doc, "edit", db)
-    ):
-        return True
-    return False
+    return draft.author_user_id == user.id
 
 
 def _serialize_draft(db: Session, doc: Document, draft: DocumentDraft) -> dict:
@@ -1198,7 +1297,7 @@ def create_document_draft(
             .first()
         )
 
-    draft_status = req.status if req.status in ("draft", "in_review") else "draft"
+    draft_status = "draft"
     draft = DocumentDraft(
         document_id=doc.id,
         author_user_id=user.id,
@@ -1249,8 +1348,7 @@ def update_document_draft(
     draft.content_markdown = req.content_markdown
     if req.change_summary is not None:
         draft.change_summary = req.change_summary
-    if req.status in ("draft", "in_review"):
-        draft.status = req.status
+    draft.status = "draft"
     draft.updated_at = datetime.now(timezone.utc)
 
     db.add(

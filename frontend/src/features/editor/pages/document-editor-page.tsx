@@ -16,7 +16,7 @@ import {
   Columns,
   Eye,
   FileCode,
-  Send,
+  FolderTree,
   ImagePlus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,8 +35,6 @@ import {
   rebaseDocumentDraftApi,
   publishDocumentDraftApi,
   deleteDocumentDraftApi,
-  saveDocumentDraftApi,
-  transitionDocumentApi,
   acquireDocumentLockApi,
   heartbeatDocumentLockApi,
   releaseDocumentLockKeepalive,
@@ -49,6 +47,7 @@ import {
 } from '@/features/documents/api/documents-api';
 import { DocumentLockDialog } from '@/features/documents/components/document-lock-dialog';
 import { StaleDraftDialog } from '@/features/documents/components/stale-draft-dialog';
+import { ChangeClassificationDialog } from '@/features/documents/components/change-classification-dialog';
 import {
   createCorporateEditorExtensions,
   parseMarkdownToAst,
@@ -88,7 +87,7 @@ export function DocumentEditorPage() {
   const [changeSummary, setChangeSummary] = React.useState('');
   const [isSavingDraft, setIsSavingDraft] = React.useState(false);
   const [isPublishing, setIsPublishing] = React.useState(false);
-  const [isSubmittingReview, setIsSubmittingReview] = React.useState(false);
+  const [isClassificationDialogOpen, setIsClassificationDialogOpen] = React.useState(false);
   const [saveFeedback, setSaveFeedback] = React.useState<string | null>(null);
   const [lockStatus, setLockStatus] = React.useState<DocumentLockStatus | null>(null);
   const [hasActiveLock, setHasActiveLock] = React.useState(false);
@@ -741,41 +740,6 @@ export function DocumentEditorPage() {
     }
   }, [document, staleDraftState.draftId, queryClient, toast, navigate]);
 
-  // Submeter para Revisão
-  const handleSubmitReview = async () => {
-    if (!document || !document.can_edit || isSubmittingReview) return;
-    setIsSubmittingReview(true);
-    const contentToSave = getCurrentMarkdown();
-
-    try {
-      await saveDocumentDraftApi(document.id, {
-        content_markdown: contentToSave,
-        change_summary: changeSummary.trim() || 'Submetido para revisão',
-        expected_version: document.current_version?.version_number,
-      });
-      await transitionDocumentApi(document.id, {
-        target_status: 'in_review',
-      });
-      await queryClient.invalidateQueries({ queryKey: ['navigation', 'tree'] });
-      await queryClient.invalidateQueries({ queryKey: ['documents'] });
-      await queryClient.invalidateQueries({ queryKey: ['document'] });
-
-      toast.success(
-        'Submetido para revisão',
-        `O rascunho "${document.slug}" foi enviado para conferência normativa.`
-      );
-      navigate(`/documents/${document.department.slug}/${document.slug}`);
-    } catch (err) {
-      console.error(err);
-      toast.error(
-        'Falha ao submeter para revisão',
-        getApiErrorMessage(err, 'Não foi possível enviar o documento para revisão.')
-      );
-    } finally {
-      setIsSubmittingReview(false);
-    }
-  };
-
   // Escuta triggers delegados do TopBar
   const prevSaveTrigger = React.useRef(editorSaveDraftTrigger);
   React.useEffect(() => {
@@ -1137,12 +1101,12 @@ export function DocumentEditorPage() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={isSavingDraft || isPublishing || isSubmittingReview || !hasActiveLock}
-            onClick={() => void handleSubmitReview()}
+            disabled={isSavingDraft || isPublishing || !hasActiveLock}
+            onClick={() => setIsClassificationDialogOpen(true)}
             className="h-8 gap-1.5 text-xs font-semibold"
           >
-            <Send className="h-3.5 w-3.5" />
-            <span>{isSubmittingReview ? 'Submetendo...' : 'Submeter p/ Revisão'}</span>
+            <FolderTree className="h-3.5 w-3.5" />
+            <span>Setor / Depto</span>
           </Button>
         </div>
       </div>
@@ -1167,6 +1131,34 @@ export function DocumentEditorPage() {
         onDeleteDraft={handleDeleteStaleDraft}
         onClose={() => setStaleDraftState({ open: false, draftId: null })}
       />
+
+      {isClassificationDialogOpen ? (
+        <ChangeClassificationDialog
+          open={isClassificationDialogOpen}
+          documentId={document.id}
+          documentTitle={document.title}
+          currentDepartmentId={document.department.id}
+          currentDepartmentSlug={document.department.slug}
+          currentCategoryId={document.category?.id ?? null}
+          onSuccess={async (res) => {
+            toast.success(
+              'Classificação atualizada',
+              `${res.department.name} • ${res.category.name}`
+            );
+            await queryClient.invalidateQueries({ queryKey: ['navigation'] });
+            await queryClient.invalidateQueries({ queryKey: ['documents'] });
+            await queryClient.invalidateQueries({ queryKey: ['document'] });
+            if (res.department.slug !== document.department.slug) {
+              const query = searchParams.toString();
+              navigate(
+                `/documents/${res.department.slug}/${res.slug}/edit${query ? `?${query}` : ''}`,
+                { replace: true }
+              );
+            }
+          }}
+          onClose={() => setIsClassificationDialogOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

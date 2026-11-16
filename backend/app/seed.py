@@ -1,4 +1,6 @@
+import os
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.database import SessionLocal, engine, Base
 from app.core.security import hash_password
 from app.models.entities import (
@@ -8,11 +10,20 @@ from app.models.entities import (
     DocumentLock, DocumentEditQueue, DocumentViewer, DocumentDraft, document_tags, role_permissions,
 )
 
-def seed_database():
+def seed_database(force: bool = False):
     Base.metadata.create_all(bind=engine)
     db: Session = SessionLocal()
 
-    # Se já existir, limpa dados antigos em ordem segura para FKs (SQLite foreign_keys=ON)
+    is_populated = db.query(User).first() is not None
+    is_isolated_test_db = (
+        os.getenv("TESTING") == "1"
+        and "test_manuais.db" in str(settings.DATABASE_URL)
+    )
+    if is_populated and not (force or is_isolated_test_db):
+        db.close()
+        return
+
+    # Limpa dados antigos somente em criação inicial, force=True ou banco isolado de testes
     db.query(AuditLog).delete()
     db.query(DocumentViewer).delete()
     db.query(DocumentDraft).delete()
@@ -65,16 +76,16 @@ def seed_database():
         perms["doc.review"], perms["doc.publish"], perms["doc.archive"], perms["dept.manage"]
     ])
 
-    editor_role = Role(name="Editor", description="Criação e edição de rascunhos", is_system=True)
-    editor_role.permissions.extend([perms["doc.view"], perms["doc.create"], perms["doc.edit"]])
-
-    revisor_role = Role(name="Revisor", description="Revisão e homologação de documentos", is_system=True)
-    revisor_role.permissions.extend([perms["doc.view"], perms["doc.review"]])
+    editor_role = Role(name="Editor", description="Criação, edição e publicação de documentos", is_system=True)
+    editor_role.permissions.extend([
+        perms["doc.view"], perms["doc.create"], perms["doc.edit"],
+        perms["doc.publish"], perms["doc.archive"],
+    ])
 
     leitor_role = Role(name="Leitor", description="Consulta de documentos autorizados", is_system=True)
     leitor_role.permissions.extend([perms["doc.view"]])
 
-    for r in [admin_role, gestor_role, editor_role, revisor_role, leitor_role]:
+    for r in [admin_role, gestor_role, editor_role, leitor_role]:
         db.add(r)
 
     db.flush()
@@ -97,10 +108,9 @@ def seed_database():
     u_gestor_ti = User(username="mariana.costa", display_name="Mariana Costa (Gestora TI)", email="mariana.costa@empresa.com", password_hash=pwd)
     u_gestor_rh = User(username="fernanda.souza", display_name="Fernanda Souza (Gestora RH)", email="fernanda.souza@empresa.com", password_hash=pwd)
     u_editor_ti = User(username="lucas.mendes", display_name="Lucas Mendes (Editor TI)", email="lucas.mendes@empresa.com", password_hash=pwd)
-    u_revisor_rh = User(username="renata.alves", display_name="Renata Alves (Revisora RH)", email="renata.alves@empresa.com", password_hash=pwd)
     u_leitor = User(username="joao.santos", display_name="João Santos (Leitor Geral)", email="joao.santos@empresa.com", password_hash=pwd)
 
-    for u in [u_admin, u_gestor_ti, u_gestor_rh, u_editor_ti, u_revisor_rh, u_leitor]:
+    for u in [u_admin, u_gestor_ti, u_gestor_rh, u_editor_ti, u_leitor]:
         db.add(u)
 
     db.flush()
@@ -117,9 +127,6 @@ def seed_database():
 
     db.add(DepartmentMembership(user_id=u_editor_ti.id, department_id=dept_ti.id))
     db.add(UserRoleAssignment(user_id=u_editor_ti.id, role_id=editor_role.id, department_id=dept_ti.id))
-
-    db.add(DepartmentMembership(user_id=u_revisor_rh.id, department_id=dept_rh.id))
-    db.add(UserRoleAssignment(user_id=u_revisor_rh.id, role_id=revisor_role.id, department_id=dept_rh.id))
 
     db.add(DepartmentMembership(user_id=u_leitor.id, department_id=dept_op.id))
     db.add(UserRoleAssignment(user_id=u_leitor.id, role_id=leitor_role.id, department_id=None))
@@ -278,14 +285,14 @@ Evitar inconsistências fiscais e autuações tributárias decorrentes de cadast
         "POP-CRM-002: Fluxo de Transição de Oportunidade para Cliente",
         "transicao-oportunidade-cliente-crm",
         "Critérios mandatórios para conversão de leads no funil de vendas e integração com o faturamento.",
-        dept_ti, cat_crm, u_editor_ti, "in_review", 1,
+        dept_ti, cat_crm, u_editor_ti, "draft", 1,
         """# POP-CRM-002: Transição de Oportunidade para Cliente
 
-*Em revisão técnica pela gerência comercial.*
+*Rascunho técnico comercial.*
 
 Define os campos obrigatórios antes do fechamento: Inscrição Estadual, Contato do Financeiro e E-mail de Envio de Nota Fiscal Eletrônica.
 """,
-        "Submetido para alinhamento com faturamento.",
+        "Rascunho inicial de alinhamento com faturamento.",
         [tag_crm]
     )
 
@@ -339,12 +346,12 @@ Garantir a integridade e confidencialidade dos acessos a todos os sistemas corpo
         "POP-TI-003: Plano de Resposta a Incidentes Cibernéticos",
         "plano-resposta-incidentes",
         "Procedimentos de contenção, erradicação e recuperação em caso de ataque ou indisponibilidade crítica.",
-        dept_ti, cat_sec, u_editor_ti, "in_review", 1,
+        dept_ti, cat_sec, u_editor_ti, "draft", 1,
         """# POP-TI-003: Plano de Resposta a Incidentes
 
 Procedimentos técnicos de isolamento de rede e protocolo de contingência em caso de anomalia crítica.
 """,
-        "Submetido para homologação da gerência.",
+        "Rascunho inicial de contingência.",
         [tag_seguranca, tag_iso]
     )
 

@@ -401,19 +401,17 @@ describe('Etapa 2D — Consolidação do Catálogo', () => {
 
     const sliteList = await screen.findByTestId('catalog-layout-slite');
     expect(within(sliteList).getByText('Publicado')).toBeInTheDocument();
-    expect(within(sliteList).getByText('Em revisão')).toBeInTheDocument();
     expect(within(sliteList).getAllByText('Rascunho')).toHaveLength(1);
     expect(within(sliteList).getByText('Arquivado')).toBeInTheDocument();
-    expect(within(sliteList).getByText('Status desconhecido')).toBeInTheDocument();
+    expect(within(sliteList).getAllByText('Status desconhecido')).toHaveLength(2);
 
     // Alterna para visão Linear e valida os mesmos status
     fireEvent.click(screen.getByRole('button', { name: 'Linear' }));
     const linearList = await screen.findByTestId('catalog-layout-linear');
     expect(within(linearList).getByText('Publicado')).toBeInTheDocument();
-    expect(within(linearList).getByText('Em revisão')).toBeInTheDocument();
     expect(within(linearList).getAllByText('Rascunho')).toHaveLength(1);
     expect(within(linearList).getByText('Arquivado')).toBeInTheDocument();
-    expect(within(linearList).getByText('Status desconhecido')).toBeInTheDocument();
+    expect(within(linearList).getAllByText('Status desconhecido')).toHaveLength(2);
   });
 
   it('exibe títulos amigáveis para departamento e categoria via useNavigationTreeQuery e trata slugs inexistentes', async () => {

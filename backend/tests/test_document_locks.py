@@ -125,7 +125,7 @@ class TestDocumentLocks(unittest.TestCase):
             acquire_document_lock(doc_id=self.doc.id, user=self.admin, db=self.db)
             transition_document(
                 doc_id=self.doc.id,
-                req=TransitionRequest(target_status="in_review"),
+                req=TransitionRequest(target_status="published"),
                 user=self.admin,
                 db=self.db,
             )

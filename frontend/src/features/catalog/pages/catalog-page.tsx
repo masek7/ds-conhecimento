@@ -46,7 +46,6 @@ export interface CatalogPageProps {
 const CATALOG_STATUS_FILTERS = [
   { id: 'all', label: 'Todos' },
   { id: 'published', label: 'Publicados' },
-  { id: 'in_review', label: 'Em revisão' },
   { id: 'draft', label: 'Rascunhos' },
   { id: 'archived', label: 'Arquivados' },
 ] as const;

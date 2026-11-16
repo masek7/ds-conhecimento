@@ -23,7 +23,6 @@ const AUTHORING_ROLES = new Set([
   'Administrador',
   'Gestor de Departamento',
   'Editor',
-  'Revisor',
 ]);
 
 export function computeUserPermissionsView(user: AuthUser | null): UserPermissionsView {

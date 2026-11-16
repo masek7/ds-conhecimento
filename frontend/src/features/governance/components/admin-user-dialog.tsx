@@ -20,18 +20,14 @@ const DEFAULT_DEPARTMENTS = [
 ];
 
 const GLOBAL_ROLES: SelectOption[] = [
-  { value: 'Leitor', label: 'Leitor', badge: 'Apenas Consulta' },
-  { value: 'Editor', label: 'Editor', badge: 'Cria e Edita Rascunhos' },
-  { value: 'Revisor', label: 'Revisor', badge: 'Revisa Conteúdo' },
-  { value: 'Aprovador', label: 'Aprovador', badge: 'Homologa e Publica' },
-  { value: 'Administrador', label: 'Administrador', badge: 'Administrador Pleno' },
+  { value: 'Leitor', label: 'Leitor', badge: 'Apenas Leitura' },
+  { value: 'Editor', label: 'Editor', badge: 'Cria, Edita e Publica' },
+  { value: 'Administrador', label: 'Administrador', badge: 'Acesso Total' },
 ];
 
 const DEPT_ROLES: SelectOption[] = [
   { value: 'Leitor', label: 'Leitor' },
   { value: 'Editor', label: 'Editor' },
-  { value: 'Revisor', label: 'Revisor' },
-  { value: 'Aprovador', label: 'Aprovador' },
 ];
 
 export interface AdminUserDialogProps {

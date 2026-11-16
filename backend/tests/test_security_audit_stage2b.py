@@ -276,7 +276,6 @@ class TestStage2BSecurityAudit(unittest.TestCase):
         non_admin_usernames = [
             "joao.santos",     # Leitor Geral
             "lucas.mendes",    # Editor TI
-            "renata.alves",    # Revisora RH
             "mariana.costa",   # Gestora de Departamento (TI)
             "fernanda.souza",  # Gestora de Departamento (RH)
         ]
@@ -539,7 +538,6 @@ class TestStage2BSecurityAudit(unittest.TestCase):
         """
         admin_user = self.db.query(User).filter_by(username="admin").first()
         editor_ti = self.db.query(User).filter_by(username="lucas.mendes").first()
-        revisor_rh = self.db.query(User).filter_by(username="renata.alves").first()
         leitor_user = self.db.query(User).filter_by(username="joao.santos").first()
 
         # Gera um DOCX válido em memória
@@ -569,8 +567,8 @@ class TestStage2BSecurityAudit(unittest.TestCase):
             )
         self.assertEqual(ctx_unauth_direct.exception.status_code, 401)
 
-        # 2) Leitor e Revisor sem permissão de criação/importação -> 403
-        for unauthorized_user in [leitor_user, revisor_rh]:
+        # 2) Leitor sem permissão de criação/importação -> 403
+        for unauthorized_user in [leitor_user]:
             with self.assertRaises(HTTPException) as ctx_unauth_role:
                 docx_upload(
                     file=make_upload("manual.docx", valid_docx_bytes),
