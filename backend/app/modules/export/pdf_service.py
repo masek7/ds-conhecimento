@@ -40,39 +40,16 @@ class NumberedCanvas(canvas.Canvas):
     def draw_page_decorations(self, page_count):
         self.saveState()
 
-        # 1. Marca d'água sutil institucional
-        self.setFont("Helvetica-Bold", 42)
-        self.setFillColor(colors.HexColor("#0F172A"), alpha=0.035)
-        self.translate(A4[0] / 2, A4[1] / 2)
-        self.rotate(45)
-        self.drawCentredString(0, 0, "DI-SANTINNI S/A • USO INTERNO")
-        self.restoreState()
-
-        # 2. Cabeçalho das páginas subsequentes (a partir da pág 2)
-        if self._pageNumber > 1:
-            self.setFont("Helvetica-Bold", 8)
-            self.setFillColor(colors.HexColor("#0F172A"))
-            self.drawString(20 * mm, A4[1] - 14 * mm, "DS Conhecimento • Di-Santinni S/A")
-
-            self.setFont("Helvetica", 8)
-            self.setFillColor(colors.HexColor("#64748B"))
-            self.drawRightString(A4[0] - 20 * mm, A4[1] - 14 * mm, "Procedimento Operacional Padrão")
-
-            self.setStrokeColor(colors.HexColor("#E2E8F0"))
-            self.setLineWidth(0.5)
-            self.line(20 * mm, A4[1] - 16 * mm, A4[0] - 20 * mm, A4[1] - 16 * mm)
-
-        # 3. Rodapé fixo em todas as páginas
+        # Rodapé discreto mantendo apenas a referência de página
         self.setStrokeColor(colors.HexColor("#E2E8F0"))
         self.setLineWidth(0.5)
         self.line(20 * mm, 16 * mm, A4[0] - 20 * mm, 16 * mm)
 
         self.setFont("Helvetica", 7.5)
         self.setFillColor(colors.HexColor("#64748B"))
-        self.drawString(20 * mm, 11 * mm, "Classificação: Uso Interno Restrito • Di-Santinni S/A — Governança Corporativa")
-
         page_str = f"Página {self._pageNumber} de {page_count}"
         self.drawRightString(A4[0] - 20 * mm, 11 * mm, page_str)
+        self.restoreState()
 
 
 _MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -470,74 +447,12 @@ def generate_document_pdf(doc, version, department, category, db_session) -> byt
 
     elements = []
 
-    # =========================================================================
-    # 1. CABEÇALHO CORPORATIVO DI-SANTINNI
-    # =========================================================================
-    brand_p1 = Paragraph("<b>DS CONHECIMENTO</b> • DI-SANTINNI S/A", styles["BrandHeader"])
-    brand_p2 = Paragraph("Sistema Integrado de Manuais & Procedimentos Operacionais Padrão", styles["BrandSub"])
-
-    header_table = Table([[
-        [brand_p1, brand_p2],
-        Paragraph("<b>DOCUMENTO OFICIAL</b><br/><font size=7 color='#64748B'>GOVERNANÇA CORPORATIVA</font>", styles["MetaValue"])
-    ]], colWidths=[(A4[0] - 40 * mm) * 0.7, (A4[0] - 40 * mm) * 0.3])
-
-    header_table.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-    ]))
-    elements.append(header_table)
-
-    elements.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#0F172A"), spaceBefore=2*mm, spaceAfter=4*mm))
-
     # Título do Documento
     elements.append(Paragraph(doc.title, styles["DocTitle"]))
+    elements.append(Spacer(1, 3 * mm))
 
     # =========================================================================
-    # 2. QUADRO DE METADADOS & CONTROLE DE VERSÃO
-    # =========================================================================
-    created_at_str = version.created_at.strftime("%d/%m/%Y %H:%M") if hasattr(version.created_at, "strftime") else str(version.created_at)
-    status_label = "HOMOLOGADO / PUBLICADO" if doc.status == "published" else doc.status.upper()
-
-    meta_data = [
-        [
-            Paragraph("CÓDIGO / IDENTIFICADOR", styles["MetaLabel"]),
-            Paragraph("DEPARTAMENTO", styles["MetaLabel"]),
-            Paragraph("SISTEMA / CATEGORIA", styles["MetaLabel"]),
-        ],
-        [
-            Paragraph(f"<b>{doc.slug}</b>", styles["MetaValue"]),
-            Paragraph(department.name if department else "Geral", styles["MetaValue"]),
-            Paragraph(category.name if category else "Geral", styles["MetaValue"]),
-        ],
-        [
-            Paragraph("VERSÃO VIGENTE", styles["MetaLabel"]),
-            Paragraph("STATUS DE HOMOLOGAÇÃO", styles["MetaLabel"]),
-            Paragraph("DATA DA EMISSÃO", styles["MetaLabel"]),
-        ],
-        [
-            Paragraph(f"<b>Versão v{version.version_number}</b>", styles["MetaValue"]),
-            Paragraph(f"<b>{status_label}</b>", styles["MetaValue"]),
-            Paragraph(created_at_str, styles["MetaValue"]),
-        ]
-    ]
-
-    total_w = A4[0] - 40 * mm
-    meta_table = Table(meta_data, colWidths=[total_w * 0.4, total_w * 0.3, total_w * 0.3])
-    meta_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-        ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor("#CBD5E1")),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-    ]))
-    elements.append(meta_table)
-    elements.append(Spacer(1, 6 * mm))
-
-    # =========================================================================
-    # 3. CORPO DO DOCUMENTO (MARKDOWN PARSING)
+    # CORPO DO DOCUMENTO (MARKDOWN PARSING)
     # =========================================================================
     content_flowables = parse_markdown_to_flowables(
         version.content_markdown,
