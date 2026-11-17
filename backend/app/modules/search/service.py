@@ -1,7 +1,10 @@
 import re
 from typing import Optional, List, Dict, Any
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
-from app.models.entities import User, Document, DocumentVersion, Department, Category, Tag
+from app.models.entities import (
+    User, Document, DocumentVersion, DocumentDraft, Department, Category, Tag
+)
 from app.modules.permissions.service import check_document_access
 
 
@@ -101,7 +104,16 @@ def search_documents(
 
     # Filtro por Status
     if status:
-        doc_query = doc_query.filter(Document.status == status)
+        status_norm = status.strip().lower()
+        if status_norm == "draft" and user is not None:
+            draft_doc_ids = db.query(DocumentDraft.document_id).filter(
+                DocumentDraft.author_user_id == user.id
+            )
+            doc_query = doc_query.filter(
+                or_(Document.status == "draft", Document.id.in_(draft_doc_ids))
+            )
+        else:
+            doc_query = doc_query.filter(Document.status == status_norm)
 
     all_docs = doc_query.all()
     results = []
@@ -111,13 +123,12 @@ def search_documents(
         if user and not check_document_access(user, doc, "view", db):
             continue
 
-        # 2. Rascunhos só aparecem para quem tem permissão de edição/revisão, admin ou proprietário
-        if doc.status in ("draft", "in_review", "archived"):
+        # 2. Rascunhos só aparecem para quem tem permissão de edição, admin ou proprietário
+        if doc.status in ("draft", "archived"):
             if user:
                 can_edit = check_document_access(user, doc, "edit", db)
-                can_review = check_document_access(user, doc, "review", db)
                 is_owner = doc.owner_user_id == user.id
-                if not (can_edit or can_review or is_owner):
+                if not (can_edit or is_owner):
                     continue
 
         # Filtro por Tag (se solicitado)

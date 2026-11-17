@@ -63,15 +63,21 @@ def check_document_access(user: User, document: Document, action: str, db: Sessi
     if perms_info["is_admin"]:
         return True
 
-    # 3. Papel Departamental
+    # 3. Papel Departamental (ou Editor Global com vínculo ao departamento / sem restrição)
     dept_roles = perms_info["department_roles"].get(document.department_id, [])
-    if "Gestor de Departamento" in dept_roles or "Editor" in dept_roles:
+    is_dept_member = any(m.department_id == document.department_id for m in user.departments)
+    has_global_editor = "Editor" in perms_info["global_roles"]
+    if (
+        "Gestor de Departamento" in dept_roles
+        or "Editor" in dept_roles
+        or (has_global_editor and (is_dept_member or not user.departments))
+    ):
         if action in ["view", "edit", "create", "publish", "delete", "comment", "archive"]:
             return True
 
     # 4. Papel Global
-    if "Leitor" in perms_info["global_roles"]:
-        # Leitor só vê documentos publicados
+    if "Leitor" in perms_info["global_roles"] or "Editor" in perms_info["global_roles"]:
+        # Leitor (ou Editor fora do seu departamento) só vê e comenta documentos publicados
         if action == "view" and document.status == "published":
             return True
         if action == "comment" and document.status == "published":

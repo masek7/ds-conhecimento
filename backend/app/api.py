@@ -1,7 +1,9 @@
 from typing import Optional, List
 from datetime import datetime, timedelta, timezone
 import io
+import mimetypes
 import os
+import re
 import shutil
 import time
 import uuid
@@ -520,20 +522,39 @@ def get_navigation_tree(db: Session = Depends(get_db), user: User = Depends(get_
                 })
 
         if uncategorized_docs:
+            uncategorized_items = []
+            for doc in uncategorized_docs:
+                ver_num = "v1"
+                if doc.published_version_id:
+                    pv = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+                    if pv:
+                        ver_num = f"v{pv.version_number}"
+                else:
+                    lv = (
+                        db.query(DocumentVersion)
+                        .filter_by(document_id=doc.id)
+                        .order_by(DocumentVersion.version_number.desc())
+                        .first()
+                    )
+                    if lv:
+                        ver_num = f"v{lv.version_number}"
+
+                uncategorized_items.append({
+                    "id": doc.id,
+                    "title": doc.title,
+                    "slug": doc.slug,
+                    "status": doc.status,
+                    "version": ver_num,
+                    "department_slug": d.slug,
+                })
+
             cat_nodes.append({
                 "id": "uncategorized",
                 "name": "Outros Procedimentos",
                 "slug": "outros",
                 "is_global": False,
                 "document_count": len(uncategorized_docs),
-                "documents": [{
-                    "id": doc.id,
-                    "title": doc.title,
-                    "slug": doc.slug,
-                    "status": doc.status,
-                    "version": "v1",
-                    "department_slug": d.slug
-                } for doc in uncategorized_docs]
+                "documents": uncategorized_items,
             })
 
         tree.append({
@@ -922,6 +943,21 @@ def create_document(
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento não encontrado")
 
+    if not can_user_import_documents(user, db, department_id=dept.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Sem permissão para criar procedimentos neste departamento.",
+        )
+
+    resolved_category_id = req.category_id.strip() if req.category_id and req.category_id.strip() else None
+    if resolved_category_id is not None:
+        cat = db.query(Category).filter_by(id=resolved_category_id).first()
+        if not cat or (cat.department_id is not None and cat.department_id != dept.id):
+            raise HTTPException(
+                status_code=400,
+                detail="Categoria inválida ou não pertence ao departamento selecionado.",
+            )
+
     # Verifica se já existe slug no departamento
     existing = db.query(Document).filter_by(department_id=dept.id, slug=req.slug).first()
     if existing:
@@ -932,7 +968,7 @@ def create_document(
         slug=req.slug,
         description=req.description,
         department_id=dept.id,
-        category_id=req.category_id,
+        category_id=resolved_category_id,
         owner_user_id=user.id,
         status="draft"
     )
@@ -2001,11 +2037,23 @@ def resolve_comment(
     if not comment:
         raise HTTPException(status_code=404, detail="Comentário não encontrado")
 
+    doc = db.query(Document).filter_by(id=comment.document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+    if comment.author_id != user.id and not check_document_access(user, doc, "edit", db):
+        raise HTTPException(
+            status_code=403,
+            detail="Sem permissão para resolver ou reabrir este comentário.",
+        )
+
     comment.is_resolved = not comment.is_resolved
     if comment.is_resolved:
         comment.resolved_by = user.id
+        comment.resolved_at = datetime.now(timezone.utc)
     else:
         comment.resolved_by = None
+        comment.resolved_at = None
 
     db.commit()
     return {"message": "Status do comentário atualizado", "is_resolved": comment.is_resolved}
@@ -2118,6 +2166,33 @@ def _persist_imported_docx(
         sha256=sha256,
     )
     db.add(media_entry)
+
+    # Registra imagens embutidas extraídas do DOCX na tabela Media para rastreabilidade e limpeza
+    seen_img_ids: set[str] = set()
+    for img_id in re.findall(r"/api/media/([A-Za-z0-9_-]+)", content_markdown or ""):
+        if img_id in seen_img_ids:
+            continue
+        seen_img_ids.add(img_id)
+        if db.query(Media).filter_by(id=img_id).first():
+            continue
+        for img_file in STORAGE_MEDIA_DIR.glob(f"{img_id}.*"):
+            if not img_file.is_file():
+                continue
+            img_bytes = img_file.read_bytes()
+            db.add(
+                Media(
+                    id=img_id,
+                    document_id=doc.id,
+                    created_in_version_id=v1.id,
+                    uploaded_by=user.id,
+                    original_filename=img_file.name,
+                    storage_key=img_file.name,
+                    mime_type=mimetypes.guess_type(img_file.name)[0] or "image/png",
+                    size_bytes=len(img_bytes),
+                    sha256=calculate_sha256(img_bytes),
+                )
+            )
+            break
 
     audit = AuditLog(
         actor_user_id=user.id,
@@ -2261,9 +2336,12 @@ def docx_batch_upload(
 
     resolved_category_id = category_id.strip() if category_id and category_id.strip() else None
     if resolved_category_id:
-        cat = db.query(Category).filter_by(id=resolved_category_id, department_id=dept.id).first()
-        if not cat:
-            raise HTTPException(status_code=404, detail="Categoria de destino não encontrada neste departamento")
+        cat = db.query(Category).filter_by(id=resolved_category_id).first()
+        if not cat or (cat.department_id is not None and cat.department_id != dept.id):
+            raise HTTPException(
+                status_code=404,
+                detail="Categoria de destino não encontrada para este departamento",
+            )
 
     entries: List[tuple[str, bytes]] = []
     total_extracted_bytes = 0
@@ -2489,10 +2567,17 @@ def serve_media(
         raise HTTPException(status_code=401, detail="Sessão não autenticada.")
 
     safe_media_id = Path(media_id).name
-    media_record = db.query(Media).filter(Media.storage_key.like(f"{safe_media_id}%")).first()
+    if not safe_media_id or not re.fullmatch(r"[A-Za-z0-9._-]+", safe_media_id):
+        raise HTTPException(status_code=400, detail="Identificador de mídia inválido.")
+
+    media_record = (
+        db.query(Media)
+        .filter(or_(Media.id == safe_media_id, Media.storage_key.like(f"{safe_media_id}%")))
+        .first()
+    )
     if media_record:
         doc = db.query(Document).filter_by(id=media_record.document_id).first()
-        if not doc or not check_document_access(user, doc, "read", db):
+        if not doc or not check_document_access(user, doc, "view", db):
             raise HTTPException(status_code=403, detail="Sem permissão para acessar esta mídia.")
 
     for f in STORAGE_MEDIA_DIR.glob(f"{safe_media_id}*"):

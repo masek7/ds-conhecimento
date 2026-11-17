@@ -11,6 +11,7 @@ import {
   type AdminUserItem,
 } from '@/features/governance/api/governance-api';
 import { cn } from '@/lib/utils';
+import { getApiErrorMessage } from '@/lib/api-client';
 
 const DEFAULT_DEPARTMENTS = [
   'Tecnologia da Informação',
@@ -29,6 +30,20 @@ const DEPT_ROLES: SelectOption[] = [
   { value: 'Leitor', label: 'Leitor' },
   { value: 'Editor', label: 'Editor' },
 ];
+
+function normalizeRole(role: string | undefined | null, isDeptRole = false): string {
+  if (!role) return 'Leitor';
+  if (role === 'Administrador') return isDeptRole ? 'Editor' : 'Administrador';
+  if (
+    role === 'Editor' ||
+    role === 'Gestor de Departamento' ||
+    role === 'Revisor' ||
+    role === 'Aprovador'
+  ) {
+    return 'Editor';
+  }
+  return 'Leitor';
+}
 
 export interface AdminUserDialogProps {
   isOpen: boolean;
@@ -81,7 +96,7 @@ export function AdminUserDialog({
 
       const primaryGlobalRole =
         Array.isArray(userToEdit.global_roles) && userToEdit.global_roles.length > 0
-          ? userToEdit.global_roles[0]
+          ? normalizeRole(userToEdit.global_roles[0])
           : userToEdit.is_admin
             ? 'Administrador'
             : 'Leitor';
@@ -96,9 +111,9 @@ export function AdminUserDialog({
         ? Object.values(userToEdit.department_roles)[0]
         : null;
       if (Array.isArray(firstDeptRole) && firstDeptRole.length > 0) {
-        setDeptRole(firstDeptRole[0]);
+        setDeptRole(normalizeRole(firstDeptRole[0], true));
       } else if (typeof firstDeptRole === 'string') {
-        setDeptRole(firstDeptRole);
+        setDeptRole(normalizeRole(firstDeptRole, true));
       } else {
         setDeptRole('Leitor');
       }
@@ -192,10 +207,9 @@ export function AdminUserDialog({
 
       onSuccess();
       onClose();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      const detail = err?.response?.data?.detail || err?.message || 'Falha ao salvar colaborador.';
-      setErrorMessage(typeof detail === 'string' ? detail : JSON.stringify(detail));
+      setErrorMessage(getApiErrorMessage(err, 'Falha ao salvar colaborador.'));
     } finally {
       setIsSubmitting(false);
     }

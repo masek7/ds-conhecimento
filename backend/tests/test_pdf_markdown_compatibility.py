@@ -46,7 +46,8 @@ def test_pdf_generator_compatibility_with_tiptap3_hardbreak_and_callouts():
 
     callout_paragraph = callout_tables[0]._cellvalues[0][0]
     assert isinstance(callout_paragraph, Paragraph)
-    assert "<b>Sistema:</b> ERP Corporativo (Módulo Fiscal / Estoque)<br/><b>Responsável:</b> Controladoria & TI" in callout_paragraph.text
+    assert "<b>Sistema:</b> ERP Corporativo (Módulo Fiscal / Estoque)<br/><b>Responsável:</b> Controladoria &amp; TI" in callout_paragraph.text
+    assert "Controladoria & TI" in callout_paragraph.getPlainText()
     assert "\\" not in callout_paragraph.text
     assert "&amp;amp;" not in callout_paragraph.text
 

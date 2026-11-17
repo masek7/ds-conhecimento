@@ -59,11 +59,26 @@ _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 _MEDIA_API_RE = re.compile(r"/api/media/([A-Za-z0-9_-]+)")
 
 
+_XML_AMP_RE = re.compile(r"&(?![a-zA-Z0-9#]+;)")
+
+
+def _escape_xml_text(text: str) -> str:
+    """Escapa caracteres XML reservados (&, <, >) para evitar falhas no parser ReportLab."""
+    escaped = _XML_AMP_RE.sub("&amp;", text)
+    return escaped.replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _format_inline_markdown(text: str) -> str:
     """Converte negrito, itálico, código inline e links Markdown para markup ReportLab."""
-    formatted = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
-    formatted = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", formatted)
-    formatted = re.sub(r"`([^`]+)`", r'<font name="Courier">\1</font>', formatted)
+    code_spans: List[str] = []
+
+    def _stash_code(match: re.Match) -> str:
+        idx = len(code_spans)
+        code_spans.append(_escape_xml_text(match.group(1)))
+        return f"\x00CODE{idx}\x00"
+
+    formatted = re.sub(r"`([^`]+)`", _stash_code, text)
+    formatted = _escape_xml_text(formatted)
 
     def _replace_link(match: re.Match) -> str:
         label = match.group(1).strip()
@@ -72,7 +87,17 @@ def _format_inline_markdown(text: str) -> str:
             return f"<b>{label}</b>"
         return f'<u><font color="#1D4ED8">{label}</font></u>'
 
-    return _MD_LINK_RE.sub(_replace_link, formatted)
+    formatted = _MD_LINK_RE.sub(_replace_link, formatted)
+    formatted = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", formatted)
+    formatted = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", formatted)
+
+    for idx, code_text in enumerate(code_spans):
+        formatted = formatted.replace(
+            f"\x00CODE{idx}\x00",
+            f'<font name="Courier" backColor="#F1F5F9">{code_text}</font>',
+        )
+
+    return formatted
 
 
 def _resolve_media_image_path(
@@ -164,6 +189,7 @@ def parse_markdown_to_flowables(
     styles: dict,
     db_session=None,
     doc_id: Optional[str] = None,
+    skip_initial_title: Optional[str] = None,
 ) -> List:
     """
     Converte Markdown em elementos Flowables do ReportLab mantendo a tipografia
@@ -172,18 +198,21 @@ def parse_markdown_to_flowables(
     flowables = []
     lines = md_text.splitlines()
     i = 0
+    seen_first_block = False
 
     while i < len(lines):
         line = lines[i].rstrip()
 
         # Linha em branco
         if not line.strip():
-            flowables.append(Spacer(1, 3 * mm))
+            if seen_first_block:
+                flowables.append(Spacer(1, 3 * mm))
             i += 1
             continue
 
         # Linha horizontal
         if re.match(r"^---+$", line.strip()):
+            seen_first_block = True
             flowables.append(Spacer(1, 2 * mm))
             flowables.append(HRFlowable(width="100%", thickness=0.8, color=colors.HexColor("#E2E8F0"), spaceAfter=4*mm))
             i += 1
@@ -192,31 +221,42 @@ def parse_markdown_to_flowables(
         # Headings
         if line.startswith("# "):
             text = line[2:].strip()
-            flowables.append(Paragraph(text, styles["DocHeading1"]))
+            normalized_heading = re.sub(r"[*_`]+", "", text).strip().casefold()
+            normalized_title = (
+                re.sub(r"[*_`]+", "", skip_initial_title).strip().casefold()
+                if skip_initial_title
+                else ""
+            )
+            if not seen_first_block and normalized_title and normalized_heading == normalized_title:
+                seen_first_block = True
+                i += 1
+                continue
+            seen_first_block = True
+            flowables.append(Paragraph(_format_inline_markdown(text), styles["DocHeading1"]))
             i += 1
             continue
         elif line.startswith("## "):
+            seen_first_block = True
             text = line[3:].strip()
-            flowables.append(Paragraph(text, styles["DocHeading2"]))
+            flowables.append(Paragraph(_format_inline_markdown(text), styles["DocHeading2"]))
             i += 1
             continue
         elif line.startswith("### "):
+            seen_first_block = True
             text = line[4:].strip()
-            flowables.append(Paragraph(text, styles["DocHeading3"]))
+            flowables.append(Paragraph(_format_inline_markdown(text), styles["DocHeading3"]))
             i += 1
             continue
+
+        seen_first_block = True
 
         # Blockquote / Callout
         if line.startswith(">"):
             quote_lines = []
             while i < len(lines) and lines[i].startswith(">"):
-                quote_lines.append(lines[i].lstrip("> ").strip())
+                quote_lines.append(_format_inline_markdown(lines[i].lstrip("> ").strip()))
                 i += 1
             quote_text = "<br/>".join(quote_lines)
-            
-            # Formata negritos e itálicos
-            quote_text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", quote_text)
-            quote_text = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", quote_text)
 
             p = Paragraph(quote_text, styles["CalloutText"])
             table = Table([[p]], colWidths=[A4[0] - 40 * mm])
@@ -256,7 +296,7 @@ def parse_markdown_to_flowables(
                     f_row = []
                     style_to_use = styles["TableHeader"] if row_idx == 0 else styles["TableCell"]
                     for cell in row:
-                        cell_fmt = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", cell)
+                        cell_fmt = _format_inline_markdown(cell)
                         f_row.append(Paragraph(cell_fmt, style_to_use))
                     formatted_rows.append(f_row)
 
@@ -448,7 +488,7 @@ def generate_document_pdf(doc, version, department, category, db_session) -> byt
     elements = []
 
     # Título do Documento
-    elements.append(Paragraph(doc.title, styles["DocTitle"]))
+    elements.append(Paragraph(_escape_xml_text(doc.title), styles["DocTitle"]))
     elements.append(Spacer(1, 3 * mm))
 
     # =========================================================================
@@ -459,6 +499,7 @@ def generate_document_pdf(doc, version, department, category, db_session) -> byt
         styles,
         db_session=db_session,
         doc_id=doc.id,
+        skip_initial_title=doc.title,
     )
     elements.extend(content_flowables)
 
