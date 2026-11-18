@@ -40,6 +40,8 @@ const ALLOWED_ATTRS: Record<string, Set<string>> = {
   '*': new Set(['class']),
   a: new Set(['href', 'title', 'target', 'rel']),
   img: new Set(['src', 'alt', 'title']),
+  ol: new Set(['start', 'type', 'reversed']),
+  li: new Set(['value']),
   th: new Set(['colspan', 'rowspan']),
   td: new Set(['colspan', 'rowspan']),
 };

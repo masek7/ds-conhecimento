@@ -5,7 +5,9 @@ import {
   normalizeAst,
   extractSemanticEntities,
   runMarkdownRoundTrip,
+  renderMarkdownToHtml,
 } from '../config/markdown-engine';
+import { sanitizeDocumentHtml } from '@/features/documents/utils/sanitize-html';
 import { ALL_MARKDOWN_FIXTURES } from './fixtures';
 
 describe('Motor Tiptap 3 + @tiptap/markdown — Customizações Obrigatórias e Round-Trip', () => {
@@ -96,6 +98,26 @@ SELECT 1;
       const reserialized = serializeAstToMarkdown(parseMarkdownToAst(compositeFixture.md));
       const astAfter = normalizeAst(parseMarkdownToAst(reserialized));
       expect(extractSemanticEntities(astAfter)).toEqual(entities);
+    });
+
+    it('deve preservar o atributo start em listas ordenadas separadas por imagens após sanitização', () => {
+      const md = [
+        '7. Após isso, clicar em fechar.',
+        '8. Agora deverá ser feito o upload do arquivo zip.',
+        '',
+        '![Tela Upload](/api/media/upload.png)',
+        '',
+        '9. Após isso, clicar no botão logo abaixo.',
+        '',
+        '![Tela Botao](/api/media/botao.png)',
+        '',
+        '10. Depois confirmar e aguardar a importação.',
+      ].join('\n');
+
+      const sanitized = sanitizeDocumentHtml(renderMarkdownToHtml(md));
+      expect(sanitized).toContain('<ol start="7">');
+      expect(sanitized).toContain('<ol start="9">');
+      expect(sanitized).toContain('<ol start="10">');
     });
   });
 });
