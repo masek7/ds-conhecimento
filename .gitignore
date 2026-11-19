@@ -11,6 +11,8 @@ env/
 
 # Databases
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
 manuais.db
@@ -68,3 +70,4 @@ LocalLow/
 playwright-report/
 test-results/
 frontend/AGENTS.md
+AGENTS.md
