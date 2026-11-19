@@ -235,8 +235,10 @@ export function detectSlashCommandTrigger(editor: Editor): SlashCommandTrigger |
 }
 
 const MENU_WIDTH = 288;
-const MENU_ESTIMATED_HEIGHT = 344;
+const MENU_ESTIMATED_HEIGHT = 336;
 const VIEWPORT_MARGIN = 12;
+const FOOTER_SAFE_MARGIN = 64;
+const HEADER_SAFE_MARGIN = 104;
 
 export const SlashCommandMenu = React.forwardRef<SlashCommandMenuHandle, SlashCommandMenuProps>(
   function SlashCommandMenu({ editor, trigger, onInsertImage, onClose }, ref) {
@@ -359,21 +361,23 @@ export const SlashCommandMenu = React.forwardRef<SlashCommandMenuHandle, SlashCo
       Math.max(VIEWPORT_MARGIN, viewportWidth - MENU_WIDTH - VIEWPORT_MARGIN)
     );
 
-    const spaceBelow = viewportHeight - trigger.coords.bottom - VIEWPORT_MARGIN;
+    const spaceBelow = viewportHeight - trigger.coords.bottom - FOOTER_SAFE_MARGIN;
+    const spaceAbove = trigger.coords.top - HEADER_SAFE_MARGIN;
     const shouldFlipAbove =
-      spaceBelow < Math.min(MENU_ESTIMATED_HEIGHT, 240) &&
-      trigger.coords.top > spaceBelow;
+      spaceBelow < MENU_ESTIMATED_HEIGHT && spaceAbove > spaceBelow;
+    const availableHeight = Math.max(140, shouldFlipAbove ? spaceAbove : spaceBelow);
+    const listMaxHeight = Math.min(288, Math.max(104, availableHeight - 36));
 
     const positionStyle: React.CSSProperties = shouldFlipAbove
       ? {
           left: clampedLeft,
-          bottom: Math.max(VIEWPORT_MARGIN, viewportHeight - trigger.coords.top + 6),
+          bottom: Math.max(FOOTER_SAFE_MARGIN, viewportHeight - trigger.coords.top + 6),
         }
       : {
           left: clampedLeft,
           top: Math.min(
             Math.max(VIEWPORT_MARGIN, trigger.coords.bottom + 6),
-            Math.max(VIEWPORT_MARGIN, viewportHeight - 120)
+            Math.max(VIEWPORT_MARGIN, viewportHeight - FOOTER_SAFE_MARGIN - 140)
           ),
         };
 
@@ -395,7 +399,10 @@ export const SlashCommandMenu = React.forwardRef<SlashCommandMenuHandle, SlashCo
           ) : null}
         </div>
 
-        <div className="max-h-72 overflow-y-auto p-1">
+        <div
+          style={{ maxHeight: listMaxHeight }}
+          className="overflow-y-auto p-1"
+        >
           {filteredCommands.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-ink-muted">
               Nenhum comando encontrado para &ldquo;/{trigger.query}&rdquo;
