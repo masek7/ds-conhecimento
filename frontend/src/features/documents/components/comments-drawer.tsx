@@ -29,6 +29,10 @@ export function CommentsDrawer() {
   const closeBtnRef = React.useRef<HTMLButtonElement | null>(null);
 
   React.useEffect(() => {
+    setNewCommentBody('');
+  }, [activeDocument?.id]);
+
+  React.useEffect(() => {
     if (!isCommentsDrawerOpen) return;
     setErrorMsg(null);
     closeBtnRef.current?.focus();
@@ -186,7 +190,7 @@ export function CommentsDrawer() {
                   if (!anchorObj?.quote) return null;
                   const verNum = anchorObj.version_number ?? comm.version_number;
                   return (
-                    <div className="mt-2 rounded-lg border-l-2 border-brand-primary bg-surface-secondary/70 px-2.5 py-1.5 text-[11px] text-ink-secondary">
+                    <div className="mt-2 rounded-lg border-l-2 border-brand bg-surface-secondary/70 px-2.5 py-1.5 text-[11px] text-ink-secondary">
                       <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
                         <span className="inline-flex items-center gap-1 font-semibold text-ink-muted">
                           <Quote className="h-3 w-3" />
@@ -235,7 +239,7 @@ export function CommentsDrawer() {
           {pendingCommentAnchor ? (
             <div className="mb-2.5 flex items-start justify-between gap-2 rounded-lg border border-border-default bg-surface p-2 text-[11px]">
               <div className="min-w-0">
-                <span className="block font-semibold text-brand-primary">
+                <span className="block font-semibold text-brand">
                   Ancorado no trecho{pendingCommentAnchor.version_number ? ` (v${pendingCommentAnchor.version_number})` : ''}:
                 </span>
                 <span className="block italic text-ink-secondary line-clamp-2">

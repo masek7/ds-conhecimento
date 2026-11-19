@@ -60,6 +60,61 @@ function buildUrl(
   return queryString ? `${endpoint}?${queryString}` : endpoint;
 }
 
+async function parseApiErrorResponse(
+  response: Response,
+  fallbackDetail: string
+): Promise<{ detail: string; payload?: unknown }> {
+  let detail = fallbackDetail;
+  let payload: unknown;
+  try {
+    const errorJson = await response.json();
+    if (typeof errorJson?.detail === 'string') {
+      detail = errorJson.detail;
+    } else if (
+      typeof errorJson?.detail === 'object' &&
+      errorJson?.detail !== null &&
+      !Array.isArray(errorJson.detail)
+    ) {
+      payload = errorJson.detail;
+      const maybeMsg = (errorJson.detail as { message?: unknown }).message;
+      if (typeof maybeMsg === 'string' && maybeMsg) {
+        detail = maybeMsg;
+      }
+    } else if (Array.isArray(errorJson?.detail) && errorJson.detail.length > 0) {
+      const messages = errorJson.detail
+        .map((item: { loc?: unknown[]; msg?: unknown }) => {
+          const field = Array.isArray(item?.loc)
+            ? String(item.loc[item.loc.length - 1] ?? '')
+            : '';
+          const msg = typeof item?.msg === 'string' ? item.msg : '';
+          return field && msg ? `${field}: ${msg}` : msg;
+        })
+        .filter(Boolean);
+      if (messages.length > 0) {
+        detail = messages.join('; ');
+      }
+    }
+  } catch {
+    // ignora erro de parse JSON em respostas vazias ou binárias
+  }
+  return { detail, payload };
+}
+
+function notifyUnauthorizedIfApplicable(
+  status: number,
+  endpoint: string,
+  detail: string
+): void {
+  if (
+    status === 401 &&
+    unauthorizedHandler &&
+    !endpoint.startsWith('/api/auth/login') &&
+    !endpoint.startsWith('/api/auth/current-user')
+  ) {
+    unauthorizedHandler(endpoint, detail);
+  }
+}
+
 export async function apiRequest<T>(
   endpoint: string,
   options: ApiRequestOptions = {}
@@ -94,43 +149,11 @@ export async function apiRequest<T>(
   });
 
   if (!response.ok) {
-    let detail = `Erro HTTP ${response.status}`;
-    let payload: unknown;
-    try {
-      const errorJson = await response.json();
-      if (typeof errorJson?.detail === 'string') {
-        detail = errorJson.detail;
-      } else if (typeof errorJson?.detail === 'object' && errorJson?.detail !== null && !Array.isArray(errorJson.detail)) {
-        payload = errorJson.detail;
-        const maybeMsg = (errorJson.detail as { message?: unknown }).message;
-        if (typeof maybeMsg === 'string' && maybeMsg) {
-          detail = maybeMsg;
-        }
-      } else if (Array.isArray(errorJson?.detail) && errorJson.detail.length > 0) {
-        const messages = errorJson.detail
-          .map((item: { loc?: unknown[]; msg?: unknown }) => {
-            const field = Array.isArray(item?.loc)
-              ? String(item.loc[item.loc.length - 1] ?? '')
-              : '';
-            const msg = typeof item?.msg === 'string' ? item.msg : '';
-            return field && msg ? `${field}: ${msg}` : msg;
-          })
-          .filter(Boolean);
-        if (messages.length > 0) {
-          detail = messages.join('; ');
-        }
-      }
-    } catch {
-      // ignora erro de parse JSON em respostas vazias
-    }
-    if (
-      response.status === 401 &&
-      unauthorizedHandler &&
-      !endpoint.startsWith('/api/auth/login') &&
-      !endpoint.startsWith('/api/auth/current-user')
-    ) {
-      unauthorizedHandler(endpoint, detail);
-    }
+    const { detail, payload } = await parseApiErrorResponse(
+      response,
+      `Erro HTTP ${response.status}`
+    );
+    notifyUnauthorizedIfApplicable(response.status, endpoint, detail);
     throw new ApiError(response.status, detail, payload);
   }
 
@@ -159,7 +182,12 @@ export async function downloadAuthenticatedBlob(
   });
 
   if (!response.ok) {
-    throw new ApiError(response.status, `Falha ao exportar arquivo (${response.status})`);
+    const { detail, payload } = await parseApiErrorResponse(
+      response,
+      `Falha ao exportar arquivo (${response.status})`
+    );
+    notifyUnauthorizedIfApplicable(response.status, endpoint, detail);
+    throw new ApiError(response.status, detail, payload);
   }
 
   return await response.blob();

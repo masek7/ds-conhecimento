@@ -32,6 +32,7 @@ DEFAULT_INSECURE_SECRETS = {
     "corporative-secure-secret-key-change-in-prod",
     "ds-conhecimento-corporate-secret-key-di-santinni-2026",
     "troque-por-uma-chave-aleatoria-segura-com-64-caracteres",
+    "troque-por-uma-chave-secreta-forte-em-producao",
     "changeme",
     "secret",
 }
@@ -41,7 +42,9 @@ def _parse_cookie_secure() -> bool:
     raw_cookie_secure = os.getenv("COOKIE_SECURE")
     if raw_cookie_secure is not None and raw_cookie_secure.strip() != "":
         return raw_cookie_secure.strip().lower() in ("1", "true", "yes")
-    # Padrão False para compatibilidade com rede interna HTTP; ativar COOKIE_SECURE=true ao usar HTTPS
+    env_mode = os.getenv("ENVIRONMENT", "development").strip().lower()
+    if env_mode in ("production", "prod"):
+        return True
     return False
 
 

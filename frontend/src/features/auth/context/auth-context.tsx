@@ -39,7 +39,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
   const queryClient = useQueryClient();
   const [user, setUser] = React.useState<AuthUser | null>(initialUser ?? null);
   const [status, setStatus] = React.useState<AuthStatus>(
-    initialUser ? 'authenticated' : 'loading'
+    initialUser === undefined ? 'loading' : initialUser ? 'authenticated' : 'unauthenticated'
   );
   const [sessionExpiredMessage, setSessionExpiredMessage] = React.useState<string | null>(
     null
@@ -174,4 +174,8 @@ export function useAuth(): AuthContextValue {
     throw new Error('useAuth deve ser utilizado dentro de um AuthProvider');
   }
   return context;
+}
+
+export function useOptionalAuth(): AuthContextValue | null {
+  return React.useContext(AuthContext);
 }

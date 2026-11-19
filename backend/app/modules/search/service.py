@@ -1,3 +1,4 @@
+import html
 import re
 from typing import Optional, List, Dict, Any
 from sqlalchemy import or_
@@ -35,7 +36,8 @@ def extract_context_snippet(content: str, query: str, window_chars: int = 90) ->
     """Extrai trecho de texto ao redor do termo pesquisado com realce em <mark>."""
     clean_text = clean_markdown_for_snippet(content)
     if not clean_text or not query:
-        return clean_text[:180] + ("..." if len(clean_text) > 180 else "")
+        plain = clean_text[:180] + ("..." if len(clean_text) > 180 else "")
+        return html.escape(plain)
 
     q_lower = query.lower()
     text_lower = clean_text.lower()
@@ -43,7 +45,8 @@ def extract_context_snippet(content: str, query: str, window_chars: int = 90) ->
 
     if idx == -1:
         # Se não achou na busca exata, retorna os primeiros caracteres
-        return clean_text[:180] + ("..." if len(clean_text) > 180 else "")
+        plain = clean_text[:180] + ("..." if len(clean_text) > 180 else "")
+        return html.escape(plain)
 
     start = max(0, idx - window_chars)
     end = min(len(clean_text), idx + len(query) + window_chars)
@@ -52,12 +55,14 @@ def extract_context_snippet(content: str, query: str, window_chars: int = 90) ->
     suffix = "..." if end < len(clean_text) else ""
 
     raw_snippet = clean_text[start:end]
+    escaped_snippet = html.escape(raw_snippet)
+    escaped_query = html.escape(query)
 
     # Realça preservando a caixa original das letras no texto
     highlighted = re.sub(
-        re.escape(query),
+        re.escape(escaped_query),
         lambda m: f"<mark>{m.group(0)}</mark>",
-        raw_snippet,
+        escaped_snippet,
         flags=re.IGNORECASE
     )
 
@@ -83,10 +88,12 @@ def search_documents(
 
     q = (query_str or "").strip()
     q_lower = q.lower()
+    status_norm = status.strip().lower() if status else None
 
     doc_query = db.query(Document)
 
     # Filtro por Departamento
+    dept = None
     if dept_slug:
         dept = db.query(Department).filter_by(slug=dept_slug).first()
         if dept:
@@ -94,17 +101,21 @@ def search_documents(
         else:
             return {"query": query_str, "total": 0, "results": []}
 
-    # Filtro por Categoria
+    # Filtro por Categoria (respeitando escopo de departamento quando informado)
     if cat_slug:
-        cat = db.query(Category).filter_by(slug=cat_slug).first()
-        if cat:
-            doc_query = doc_query.filter(Document.category_id == cat.id)
+        cat_query = db.query(Category.id).filter(Category.slug == cat_slug)
+        if dept is not None:
+            cat_query = cat_query.filter(
+                or_(Category.department_id == dept.id, Category.department_id.is_(None))
+            )
+        cat_ids = [row[0] for row in cat_query.all()]
+        if cat_ids:
+            doc_query = doc_query.filter(Document.category_id.in_(cat_ids))
         else:
             return {"query": query_str, "total": 0, "results": []}
 
     # Filtro por Status
-    if status:
-        status_norm = status.strip().lower()
+    if status_norm:
         if status_norm == "draft" and user is not None:
             draft_doc_ids = db.query(DocumentDraft.document_id).filter(
                 DocumentDraft.author_user_id == user.id
@@ -148,30 +159,58 @@ def search_documents(
                 .first()
             )
 
-        content_md = active_version.content_markdown if active_version else ""
+        user_draft = None
+        if status_norm == "draft" and user is not None:
+            user_draft = (
+                db.query(DocumentDraft)
+                .filter(
+                    DocumentDraft.document_id == doc.id,
+                    DocumentDraft.author_user_id == user.id,
+                )
+                .order_by(DocumentDraft.updated_at.desc())
+                .first()
+            )
+
+        active_content_md = active_version.content_markdown if active_version else ""
+        content_md = (user_draft.content_markdown or "") if user_draft is not None else active_content_md
         content_lower = content_md.lower()
+        effective_title = (user_draft.title or doc.title) if user_draft is not None else doc.title
 
         # Cálculo de Relevância
         score = 0
         match_locations = []
+        snippet_source = content_md
 
         if not q:
             # Sem termo de busca: lista geral respeitando filtros
             score = 1
-            snippet = clean_markdown_for_snippet(content_md)[:180] + ("..." if len(content_md) > 180 else "")
+            snippet = extract_context_snippet(content_md or active_content_md, "")
         else:
             # 1. Código ou Slug do Documento
-            if q_lower in doc.slug.lower() or (doc.title and q_lower in doc.title.lower() and ("pop" in q_lower or "man" in q_lower)):
+            if (
+                q_lower in doc.slug.lower()
+                or (effective_title and q_lower in effective_title.lower() and ("pop" in q_lower or "man" in q_lower))
+                or (doc.title and q_lower in doc.title.lower() and ("pop" in q_lower or "man" in q_lower))
+            ):
                 score += 100
                 match_locations.append("code")
 
-            # 2. Título do Documento
-            if doc.title and q_lower in doc.title.lower():
+            # 2. Título do Documento (incluindo título de rascunho quando em status=draft)
+            title_matched = False
+            if effective_title and q_lower in effective_title.lower():
+                if effective_title.lower().startswith(q_lower):
+                    score += 80
+                else:
+                    score += 50
+                match_locations.append("title")
+                title_matched = True
+            elif doc.title and q_lower in doc.title.lower():
                 if doc.title.lower().startswith(q_lower):
                     score += 80
                 else:
                     score += 50
                 match_locations.append("title")
+                title_matched = True
 
             # 3. Tags
             matching_tags = [t for t in doc_tags if q_lower in t.lower()]
@@ -184,17 +223,23 @@ def search_documents(
                 score += 25
                 match_locations.append("description")
 
-            # 5. Conteúdo Markdown
+            # 5. Conteúdo Markdown (rascunho do usuário quando status=draft, com fallback para versão ativa)
             if content_lower and q_lower in content_lower:
                 occurrences = content_lower.count(q_lower)
                 score += 15 + min(occurrences * 5, 30)
                 match_locations.append("content")
+                snippet_source = content_md
+            elif user_draft is not None and active_content_md and q_lower in active_content_md.lower():
+                occurrences = active_content_md.lower().count(q_lower)
+                score += 15 + min(occurrences * 5, 30)
+                match_locations.append("content")
+                snippet_source = active_content_md
 
             # Se não houve correspondência em nenhum campo e havia query, descarta
             if score == 0:
                 continue
 
-            snippet = extract_context_snippet(content_md or doc.description or "", q)
+            snippet = extract_context_snippet(snippet_source or active_content_md or doc.description or "", q)
 
         results.append({
             "id": doc.id,

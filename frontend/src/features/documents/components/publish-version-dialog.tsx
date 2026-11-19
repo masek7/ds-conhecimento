@@ -24,15 +24,18 @@ export function PublishVersionDialog() {
     if (!isPublishDialogOpen) return;
     setSummary('');
     setErrorMsg(null);
+  }, [isPublishDialogOpen]);
 
+  React.useEffect(() => {
+    if (!isPublishDialogOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !isSubmitting) {
         closePublishDialog();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isPublishDialogOpen, closePublishDialog]);
+  }, [isPublishDialogOpen, isSubmitting, closePublishDialog]);
 
   if (!isPublishDialogOpen || !activeDocument) return null;
 
@@ -44,6 +47,8 @@ export function PublishVersionDialog() {
     setErrorMsg(null);
 
     try {
+      // Nota de contrato: POST /api/documents/{id}/transition (TransitionRequest) aceita
+      // exclusivamente `target_status`; o resumo de versão permanece como confirmação local.
       await transitionDocumentApi(activeDocument.id, {
         target_status: 'published',
       });

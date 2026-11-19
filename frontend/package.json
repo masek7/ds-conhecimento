@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite --configLoader runner",
-    "build": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build --configLoader runner --emptyOutDir false",
+    "build": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build --configLoader runner",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "vite preview --configLoader runner",
     "test": "vitest run --configLoader runner",

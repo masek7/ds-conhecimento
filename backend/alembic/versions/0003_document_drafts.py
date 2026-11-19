@@ -85,6 +85,16 @@ def upgrade() -> None:
                     "updated_at": row.created_at,
                 },
             )
+            if "comments" in existing_tables:
+                bind.execute(
+                    sa.text("UPDATE comments SET version_id = NULL WHERE version_id = :id"),
+                    {"id": row.id},
+                )
+            if "media" in existing_tables:
+                bind.execute(
+                    sa.text("UPDATE media SET created_in_version_id = NULL WHERE created_in_version_id = :id"),
+                    {"id": row.id},
+                )
             bind.execute(
                 sa.text("DELETE FROM document_versions WHERE id = :id"),
                 {"id": row.id},

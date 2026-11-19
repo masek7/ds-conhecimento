@@ -195,8 +195,8 @@ describe('Funcionalidade dos Botões e Interações da Interface', () => {
   it('abre a busca Spotlight ao clicar no campo de busca da Sidebar ou pressionar Ctrl+K', async () => {
     renderAppWithRoutes(['/']);
 
-    // Clica na caixa de busca na Sidebar
-    const searchBox = screen.getByRole('textbox', { name: /Buscar manuais/i });
+    // Clica no botão de busca na Sidebar
+    const searchBox = screen.getByRole('button', { name: /Buscar manuais/i });
     expect(searchBox).toBeInTheDocument();
     fireEvent.click(searchBox);
 

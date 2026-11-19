@@ -62,7 +62,7 @@ export function SafeSnippet({ snippet, className }: SafeSnippetProps) {
         seg.highlighted ? (
           <mark
             key={idx}
-            className="rounded-xs bg-amber-100 px-0.5 font-medium text-ink"
+            className="rounded-sm bg-amber-100 px-0.5 font-medium text-amber-950 dark:bg-amber-500/25 dark:text-amber-200"
           >
             {seg.text}
           </mark>

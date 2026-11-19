@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import {
   Undo2,
   Redo2,
@@ -48,6 +48,12 @@ import {
 import { DocumentLockDialog } from '@/features/documents/components/document-lock-dialog';
 import { StaleDraftDialog } from '@/features/documents/components/stale-draft-dialog';
 import { ChangeClassificationDialog } from '@/features/documents/components/change-classification-dialog';
+import {
+  SlashCommandMenu,
+  detectSlashCommandTrigger,
+  type SlashCommandMenuHandle,
+  type SlashCommandTrigger,
+} from '@/features/editor/components/slash-command-menu';
 import {
   createCorporateEditorExtensions,
   parseMarkdownToAst,
@@ -103,6 +109,14 @@ export function DocumentEditorPage() {
   const [isUploadingMedia, setIsUploadingMedia] = React.useState(false);
   const mediaInputRef = React.useRef<HTMLInputElement | null>(null);
   const handleMediaUploadRef = React.useRef<(file: File) => Promise<void>>(async () => {});
+  const modeRef = React.useRef<EditorMode>(mode);
+  React.useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+  const initializedKeyRef = React.useRef<string | null>(null);
+  const [slashTrigger, setSlashTrigger] = React.useState<SlashCommandTrigger | null>(null);
+  const slashDismissedFromRef = React.useRef<number | null>(null);
+  const slashMenuRef = React.useRef<SlashCommandMenuHandle | null>(null);
   const hasActiveLockRef = React.useRef(false);
   React.useEffect(() => {
     hasActiveLockRef.current = hasActiveLock;
@@ -132,7 +146,7 @@ export function DocumentEditorPage() {
   });
 
   // Consulta rascunho específico se ?draftId=... estiver na URL
-  const { data: loadedDraft } = useQuery({
+  const { data: loadedDraft, isPending: isDraftPending } = useQuery({
     queryKey: ['document', user?.id ?? 'anonymous', document?.id, 'draft', draftIdParam],
     queryFn: ({ signal }) => {
       if (!document?.id || !draftIdParam) {
@@ -142,9 +156,10 @@ export function DocumentEditorPage() {
     },
     enabled: Boolean(document?.id && draftIdParam),
   });
+  const isDraftLoading = Boolean(draftIdParam) && isDraftPending;
 
   // Consulta versão específica se ?version=N estiver na URL (e sem draftId)
-  const { data: loadedTargetVersion } = useQuery({
+  const { data: loadedTargetVersion, isPending: isTargetVersionPending } = useQuery({
     queryKey: ['document', user?.id ?? 'anonymous', document?.id, 'version', requestedVersionNum],
     queryFn: ({ signal }) => {
       if (!document?.id || requestedVersionNum === null) {
@@ -154,20 +169,13 @@ export function DocumentEditorPage() {
     },
     enabled: Boolean(document?.id && !draftIdParam && requestedVersionNum !== null),
   });
+  const isTargetVersionLoading =
+    Boolean(!draftIdParam && requestedVersionNum !== null) && isTargetVersionPending;
 
-  // Sincroniza documento ativo no ShellContext e carrega conteúdo do rascunho/versão alvo
+  // Sincroniza documento ativo e breadcrumbs no ShellContext (sem tocar no conteúdo em edição)
   React.useEffect(() => {
     if (document) {
       setActiveDocument(document);
-      const initialMd = loadedDraft
-        ? loadedDraft.content_markdown
-        : loadedTargetVersion
-          ? loadedTargetVersion.content_markdown
-          : (document.current_version?.content_markdown ?? '');
-      setMarkdownContent(initialMd);
-      if (loadedDraft?.change_summary) {
-        setChangeSummary(loadedDraft.change_summary);
-      }
       const editLabel = loadedDraft
         ? `Editando Rascunho (base v${loadedDraft.base_version_number ?? 1})`
         : requestedVersionNum !== null
@@ -190,7 +198,6 @@ export function DocumentEditorPage() {
   }, [
     document,
     loadedDraft,
-    loadedTargetVersion,
     requestedVersionNum,
     setActiveDocument,
     setCustomBreadcrumbs,
@@ -205,7 +212,10 @@ export function DocumentEditorPage() {
     const acquire = async () => {
       try {
         const status = await acquireDocumentLockApi(docId);
-        if (cancelled) return;
+        if (cancelled) {
+          releaseDocumentLockKeepalive(docId);
+          return;
+        }
         setLockStatus(status);
         setHasActiveLock(true);
         setIsLockDialogOpen(false);
@@ -298,17 +308,39 @@ export function DocumentEditorPage() {
     return () => window.clearInterval(interval);
   }, [document?.id, isLockDialogOpen, lockStatus?.in_queue]);
 
+  // Sincroniza o estado do Slash Command Menu ("/") com a seleção atual do editor visual
+  const syncSlashTrigger = React.useCallback((ed: Editor) => {
+    if (modeRef.current !== 'visual' || !hasActiveLockRef.current || ed.isDestroyed) {
+      setSlashTrigger(null);
+      slashDismissedFromRef.current = null;
+      return;
+    }
+    const trigger = detectSlashCommandTrigger(ed);
+    if (!trigger) {
+      slashDismissedFromRef.current = null;
+      setSlashTrigger(null);
+      return;
+    }
+    if (slashDismissedFromRef.current === trigger.range.from) {
+      setSlashTrigger(null);
+      return;
+    }
+    slashDismissedFromRef.current = null;
+    setSlashTrigger(trigger);
+  }, []);
+
   // Inicializa o Tiptap Editor
   const extensions = React.useMemo(() => createCorporateEditorExtensions(), []);
 
   const editor = useEditor({
     extensions,
-    content: document?.current_version?.content_markdown
-      ? parseMarkdownToAst(document.current_version.content_markdown)
-      : undefined,
+    content: undefined,
     editorProps: {
       attributes: {
         class: 'ds-prose markdown-body min-h-[500px] p-6 focus:outline-none',
+      },
+      handleKeyDown: (_view, event) => {
+        return slashMenuRef.current?.handleKeyDown(event) ?? false;
       },
       handlePaste: (_view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []);
@@ -330,6 +362,7 @@ export function DocumentEditorPage() {
       },
     },
     onUpdate: ({ editor: ed }) => {
+      if (modeRef.current !== 'visual') return;
       try {
         const json = ed.getJSON();
         const md = serializeAstToMarkdown(json);
@@ -337,29 +370,60 @@ export function DocumentEditorPage() {
       } catch (e) {
         console.warn('Erro ao sincronizar markdown:', e);
       }
+      syncSlashTrigger(ed);
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      syncSlashTrigger(ed);
+    },
+    onBlur: () => {
+      setSlashTrigger(null);
     },
   });
 
-  // Atualiza o conteúdo do Tiptap quando o documento, rascunho ou versão alvo terminar de carregar
+  // Hidrata conteúdo do editor e Markdown apenas UMA vez por chave (doc + draftId + version),
+  // impedindo que refetches/invalidações em segundo plano sobrescrevam edições não salvas
   React.useEffect(() => {
-    const targetMarkdown = loadedDraft
+    if (!document || !editor || editor.isDestroyed) return;
+    if (isDraftLoading || isTargetVersionLoading) return;
+
+    const hydrationKey = `${document.id}:${draftIdParam ?? ''}:${requestedVersionNum ?? ''}`;
+    if (initializedKeyRef.current === hydrationKey) return;
+
+    const initialMd = loadedDraft
       ? loadedDraft.content_markdown
       : loadedTargetVersion
         ? loadedTargetVersion.content_markdown
-        : document?.current_version?.content_markdown;
-    if (editor && targetMarkdown !== undefined && !editor.isDestroyed) {
-      try {
-        const ast = parseMarkdownToAst(targetMarkdown);
-        editor.commands.setContent(ast, { emitUpdate: false });
-      } catch (err) {
-        console.warn('Erro ao popular editor com AST:', err);
-      }
+        : (document.current_version?.content_markdown ?? '');
+
+    initializedKeyRef.current = hydrationKey;
+    setMarkdownContent(initialMd);
+    if (loadedDraft?.change_summary) {
+      setChangeSummary(loadedDraft.change_summary);
     }
-  }, [editor, document, loadedDraft, loadedTargetVersion]);
+
+    try {
+      const ast = parseMarkdownToAst(initialMd);
+      editor.commands.setContent(ast, { emitUpdate: false });
+    } catch (err) {
+      console.warn('Erro ao popular editor com AST:', err);
+    }
+  }, [
+    document,
+    editor,
+    isDraftLoading,
+    isTargetVersionLoading,
+    draftIdParam,
+    requestedVersionNum,
+    loadedDraft,
+    loadedTargetVersion,
+  ]);
 
   // Alternância de modos mantendo sincronia bidirecional
   const handleModeChange = (newMode: EditorMode) => {
     if (newMode === mode) return;
+
+    setSlashTrigger(null);
+    slashDismissedFromRef.current = null;
 
     if (mode === 'visual' && editor) {
       // De visual para markdown/split: pega markdown atualizado do editor
@@ -379,6 +443,7 @@ export function DocumentEditorPage() {
       }
     }
 
+    modeRef.current = newMode;
     setMode(newMode);
   };
 
@@ -386,6 +451,10 @@ export function DocumentEditorPage() {
   React.useEffect(() => {
     if (editor && !editor.isDestroyed) {
       editor.setEditable(hasActiveLock);
+    }
+    if (!hasActiveLock) {
+      setSlashTrigger(null);
+      slashDismissedFromRef.current = null;
     }
   }, [editor, hasActiveLock]);
 
@@ -421,7 +490,14 @@ export function DocumentEditorPage() {
             editor
               .chain()
               .focus()
-              .insertContent(`<a href="${uploaded.url}">📎 ${uploaded.original_filename}</a> `)
+              .insertContent([
+                {
+                  type: 'text',
+                  text: `📎 ${uploaded.original_filename}`,
+                  marks: [{ type: 'link', attrs: { href: uploaded.url } }],
+                },
+                { type: 'text', text: ' ' },
+              ])
               .run();
           } else {
             setMarkdownContent((prev) => `${prev}\n${linkMd}\n`);
@@ -489,6 +565,8 @@ export function DocumentEditorPage() {
       setLockStatus(status);
       setHasActiveLock(true);
       setIsLockDialogOpen(false);
+      // Permite re-hidratar o conteúdo mais recente após assumir edição bloqueada
+      initializedKeyRef.current = null;
       await refetch();
       toast.success('Edição assumida', 'Bloqueio exclusivo ativado para você.');
     } catch (err) {
@@ -526,7 +604,7 @@ export function DocumentEditorPage() {
   // Salvar Rascunho (isolado das versões publicadas)
   const handleSaveDraft = React.useCallback(async () => {
     if (!document || !document.can_edit || isSavingDraft) return;
-    if (!draftIdParam && !hasActiveLock) {
+    if (!hasActiveLock) {
       setIsLockDialogOpen(true);
       toast.warning(
         'Edição bloqueada',
@@ -557,6 +635,7 @@ export function DocumentEditorPage() {
           change_summary: changeSummary.trim() || 'Rascunho salvo no editor',
           base_version_number: baseVerNum,
         });
+        initializedKeyRef.current = `${document.id}:${created.id}:`;
         const next = new URLSearchParams(searchParams);
         next.set('draftId', created.id);
         next.delete('version');
@@ -573,6 +652,29 @@ export function DocumentEditorPage() {
       );
       setTimeout(() => setSaveFeedback(null), 3000);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 423) {
+        const payload = (err.payload as DocumentLockStatus | undefined) ?? {
+          document_id: document.id,
+          locked: true,
+          held_by_me: false,
+          locked_by: null,
+          locked_at: null,
+          expires_at: null,
+          queue_count: 0,
+          in_queue: false,
+          queue_position: null,
+          can_acquire: false,
+          message: err.detail,
+        };
+        setLockStatus(payload);
+        setHasActiveLock(false);
+        setIsLockDialogOpen(true);
+        toast.warning(
+          'Edição bloqueada',
+          getApiErrorMessage(err, 'Outro usuário detém o bloqueio de edição deste documento.')
+        );
+        return;
+      }
       console.error(err);
       toast.error(
         'Falha ao salvar rascunho',
@@ -602,7 +704,15 @@ export function DocumentEditorPage() {
     if (!document.can_publish) {
       toast.error(
         'Permissão insuficiente para publicar',
-        'Seu perfil permite editar rascunhos, mas não homologar publicações. Utilize "Submeter p/ Revisão".'
+        'Seu perfil permite editar rascunhos, mas não homologar publicações. Utilize "Salvar Rascunho".'
+      );
+      return;
+    }
+    if (!hasActiveLock) {
+      setIsLockDialogOpen(true);
+      toast.warning(
+        'Edição bloqueada',
+        'Você não possui o bloqueio ativo de edição para publicar este documento.'
       );
       return;
     }
@@ -645,6 +755,29 @@ export function DocumentEditorPage() {
       );
       navigate(`/documents/${document.department.slug}/${document.slug}`);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 423) {
+        const payload = (err.payload as DocumentLockStatus | undefined) ?? {
+          document_id: document.id,
+          locked: true,
+          held_by_me: false,
+          locked_by: null,
+          locked_at: null,
+          expires_at: null,
+          queue_count: 0,
+          in_queue: false,
+          queue_position: null,
+          can_acquire: false,
+          message: err.detail,
+        };
+        setLockStatus(payload);
+        setHasActiveLock(false);
+        setIsLockDialogOpen(true);
+        toast.warning(
+          'Edição bloqueada',
+          getApiErrorMessage(err, 'Outro usuário detém o bloqueio de edição deste documento.')
+        );
+        return;
+      }
       if (
         err instanceof ApiError &&
         err.status === 409 &&
@@ -659,6 +792,7 @@ export function DocumentEditorPage() {
         };
         const resolvedDraftId = stalePayload.draft_id ?? activeDraftId;
         if (resolvedDraftId && !draftIdParam) {
+          initializedKeyRef.current = `${document.id}:${resolvedDraftId}:`;
           const next = new URLSearchParams(searchParams);
           next.set('draftId', resolvedDraftId);
           next.delete('version');
@@ -683,6 +817,7 @@ export function DocumentEditorPage() {
   }, [
     document,
     isPublishing,
+    hasActiveLock,
     getCurrentMarkdown,
     loadedDraft?.base_version_number,
     requestedVersionNum,
@@ -701,8 +836,10 @@ export function DocumentEditorPage() {
     try {
       const rebased = await rebaseDocumentDraftApi(document.id, staleDraftState.draftId, true);
       setMarkdownContent(rebased.content_markdown);
-      if (editor) {
-        editor.commands.setContent(parseMarkdownToAst(rebased.content_markdown));
+      if (editor && !editor.isDestroyed) {
+        editor.commands.setContent(parseMarkdownToAst(rebased.content_markdown), {
+          emitUpdate: false,
+        });
       }
       setStaleDraftState({ open: false, draftId: null });
       await queryClient.invalidateQueries({ queryKey: ['document'] });
@@ -757,6 +894,24 @@ export function DocumentEditorPage() {
     }
   }, [editorPublishTrigger, handlePublish]);
 
+  const splitPreviewHtml = React.useMemo(
+    () => (mode === 'split' ? sanitizeDocumentHtml(renderMarkdownToHtml(markdownContent)) : ''),
+    [mode, markdownContent]
+  );
+
+  const handleCloseSlashMenu = React.useCallback((dismissedFrom?: number) => {
+    if (dismissedFrom !== undefined) {
+      slashDismissedFromRef.current = dismissedFrom;
+    }
+    setSlashTrigger(null);
+  }, []);
+
+  const handleSlashInsertImage = React.useCallback(() => {
+    mediaInputRef.current?.click();
+  }, []);
+
+  const isVisualToolbarDisabled = mode !== 'visual' || !hasActiveLock;
+
   if (isLoading) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12">
@@ -800,7 +955,7 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Desfazer (Ctrl+Z)"
-            disabled={!editor?.can().undo()}
+            disabled={isVisualToolbarDisabled || !editor?.can().undo()}
             onClick={() => editor?.chain().focus().undo().run()}
             className="rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40"
           >
@@ -809,7 +964,7 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Refazer (Ctrl+Y)"
-            disabled={!editor?.can().redo()}
+            disabled={isVisualToolbarDisabled || !editor?.can().redo()}
             onClick={() => editor?.chain().focus().redo().run()}
             className="rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40"
           >
@@ -821,9 +976,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Negrito (Ctrl+B)"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleBold().run()}
             className={cn(
-              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('bold') && 'bg-surface-tertiary font-bold text-ink'
             )}
           >
@@ -832,9 +988,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Itálico (Ctrl+I)"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleItalic().run()}
             className={cn(
-              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('italic') && 'bg-surface-tertiary font-bold text-ink'
             )}
           >
@@ -843,9 +1000,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Tachado"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleStrike().run()}
             className={cn(
-              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('strike') && 'bg-surface-tertiary font-bold text-ink'
             )}
           >
@@ -857,9 +1015,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Título 1 (H1)"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
             className={cn(
-              'rounded px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('heading', { level: 1 }) && 'bg-surface-tertiary text-ink'
             )}
           >
@@ -868,9 +1027,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Título 2 (H2)"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
             className={cn(
-              'rounded px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('heading', { level: 2 }) && 'bg-surface-tertiary text-ink'
             )}
           >
@@ -879,9 +1039,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Título 3 (H3)"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
             className={cn(
-              'rounded px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('heading', { level: 3 }) && 'bg-surface-tertiary text-ink'
             )}
           >
@@ -893,9 +1054,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Lista com Marcadores"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleBulletList().run()}
             className={cn(
-              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('bulletList') && 'bg-surface-tertiary text-ink'
             )}
           >
@@ -904,9 +1066,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Lista Numerada"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleOrderedList().run()}
             className={cn(
-              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('orderedList') && 'bg-surface-tertiary text-ink'
             )}
           >
@@ -915,9 +1078,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Citação / Callout"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleBlockquote().run()}
             className={cn(
-              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('blockquote') && 'bg-surface-tertiary text-ink'
             )}
           >
@@ -926,9 +1090,10 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Bloco de Código"
+            disabled={isVisualToolbarDisabled}
             onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
             className={cn(
-              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink',
+              'rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40',
               editor?.isActive('codeBlock') && 'bg-surface-tertiary text-ink'
             )}
           >
@@ -940,6 +1105,7 @@ export function DocumentEditorPage() {
           <button
             type="button"
             title="Inserir Tabela Normativa (3x3)"
+            disabled={isVisualToolbarDisabled}
             onClick={() =>
               editor
                 ?.chain()
@@ -947,7 +1113,7 @@ export function DocumentEditorPage() {
                 .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
                 .run()
             }
-            className="rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink"
+            className="rounded p-1.5 text-ink-secondary hover:bg-surface-secondary hover:text-ink disabled:opacity-40"
           >
             <TableIcon className="h-4 w-4" />
           </button>
@@ -1027,12 +1193,22 @@ export function DocumentEditorPage() {
             <div className="rounded-2xl border border-border-default bg-surface shadow-xs">
               <EditorContent editor={editor} />
             </div>
+            {hasActiveLock && editor && slashTrigger ? (
+              <SlashCommandMenu
+                ref={slashMenuRef}
+                editor={editor}
+                trigger={slashTrigger}
+                onInsertImage={handleSlashInsertImage}
+                onClose={handleCloseSlashMenu}
+              />
+            ) : null}
           </div>
         ) : mode === 'markdown' ? (
           <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 xl:max-w-6xl">
             <div className="rounded-2xl border border-border-default bg-surface p-4 shadow-xs">
               <textarea
                 value={markdownContent}
+                readOnly={!hasActiveLock}
                 onChange={(e) => setMarkdownContent(e.target.value)}
                 placeholder="Escreva a documentação em Markdown GFM..."
                 className="h-[600px] w-full resize-none bg-transparent font-mono text-xs leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
@@ -1045,6 +1221,7 @@ export function DocumentEditorPage() {
             <div className="h-full min-w-0 overflow-y-auto bg-surface p-4">
               <textarea
                 value={markdownContent}
+                readOnly={!hasActiveLock}
                 onChange={(e) => setMarkdownContent(e.target.value)}
                 placeholder="Escreva a documentação em Markdown GFM..."
                 className="h-full min-h-[300px] w-full resize-none bg-transparent font-mono text-xs leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none"
@@ -1054,7 +1231,7 @@ export function DocumentEditorPage() {
               <div
                 className="ds-prose markdown-body"
                 dangerouslySetInnerHTML={{
-                  __html: sanitizeDocumentHtml(renderMarkdownToHtml(markdownContent)),
+                  __html: splitPreviewHtml,
                 }}
               />
             </div>

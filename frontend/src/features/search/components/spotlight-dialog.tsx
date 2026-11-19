@@ -124,6 +124,7 @@ export function SpotlightDialog() {
       return;
     }
 
+    if (event.target !== inputRef.current) return;
     if (results.length === 0) return;
 
     if (event.key === 'ArrowDown') {
@@ -251,7 +252,7 @@ export function SpotlightDialog() {
               data-testid="spotlight-error"
               className="flex flex-col items-center justify-center gap-2.5 py-10 text-center"
             >
-              <div className="flex items-center gap-1.5 text-xs font-medium text-red-700">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-danger">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>Não foi possível consultar a busca global.</span>
               </div>
@@ -290,7 +291,7 @@ export function SpotlightDialog() {
                     className={cn(
                       'flex cursor-pointer items-start justify-between gap-3 rounded-xl p-3 transition-colors',
                       isSelected
-                        ? 'bg-brand-subtle/40 ring-1 ring-brand/30'
+                        ? 'bg-surface-tertiary ring-1 ring-brand/30'
                         : 'hover:bg-surface-secondary'
                     )}
                   >

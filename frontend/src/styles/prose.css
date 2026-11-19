@@ -79,9 +79,38 @@
 .ds-prose ol,
 .markdown-body ol,
 .tiptap.ProseMirror ol {
-  list-style-type: decimal;
   padding-left: 1.5rem;
   margin: 0.75rem 0;
+}
+
+.ds-prose ol:not([type]),
+.markdown-body ol:not([type]),
+.tiptap.ProseMirror ol:not([type]) {
+  list-style-type: decimal;
+}
+
+.ds-prose ol[type='a'],
+.markdown-body ol[type='a'],
+.tiptap.ProseMirror ol[type='a'] {
+  list-style-type: lower-alpha;
+}
+
+.ds-prose ol[type='A'],
+.markdown-body ol[type='A'],
+.tiptap.ProseMirror ol[type='A'] {
+  list-style-type: upper-alpha;
+}
+
+.ds-prose ol[type='i'],
+.markdown-body ol[type='i'],
+.tiptap.ProseMirror ol[type='i'] {
+  list-style-type: lower-roman;
+}
+
+.ds-prose ol[type='I'],
+.markdown-body ol[type='I'],
+.tiptap.ProseMirror ol[type='I'] {
+  list-style-type: upper-roman;
 }
 
 .ds-prose hr,

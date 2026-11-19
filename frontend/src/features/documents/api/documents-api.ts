@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiClient, ApiError } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
 
 export type DocumentStatus = 'draft' | 'published' | 'archived';
 
@@ -251,29 +251,10 @@ export async function uploadDocumentMediaApi(
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetch(`/api/documents/${docId}/media`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: {
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-    body: formData,
-  });
-
-  if (!response.ok) {
-    let detail = `Erro HTTP ${response.status}`;
-    try {
-      const json = await response.json();
-      if (typeof json?.detail === 'string') {
-        detail = json.detail;
-      }
-    } catch {
-      // ignora erro de parse
-    }
-    throw new ApiError(response.status, detail);
-  }
-
-  return (await response.json()) as UploadedMediaResponse;
+  return apiClient.post<UploadedMediaResponse>(
+    `/api/documents/${encodeURIComponent(docId)}/media`,
+    formData
+  );
 }
 
 export async function resolveDocumentCommentApi(

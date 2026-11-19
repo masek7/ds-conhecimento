@@ -76,6 +76,8 @@ export function AdminUserDialog({
   const [isActive, setIsActive] = React.useState(true);
   const [globalRole, setGlobalRole] = React.useState('Leitor');
   const [deptRole, setDeptRole] = React.useState('Leitor');
+  const [hasChangedDeptRole, setHasChangedDeptRole] = React.useState(false);
+  const [originalDeptRoles, setOriginalDeptRoles] = React.useState<Record<string, string>>({});
   const [selectedDepts, setSelectedDepts] = React.useState<string[]>([]);
 
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -86,6 +88,7 @@ export function AdminUserDialog({
     if (!isOpen) return;
 
     setErrorMessage(null);
+    setHasChangedDeptRole(false);
     if (userToEdit) {
       setUsername(userToEdit.username || '');
       setDisplayName(userToEdit.display_name || '');
@@ -106,17 +109,22 @@ export function AdminUserDialog({
       const userDepts = Array.isArray(userToEdit.departments) ? userToEdit.departments : [];
       setSelectedDepts(userDepts);
 
-      // Papel departamental inferido
-      const firstDeptRole = userToEdit.department_roles
-        ? Object.values(userToEdit.department_roles)[0]
-        : null;
-      if (Array.isArray(firstDeptRole) && firstDeptRole.length > 0) {
-        setDeptRole(normalizeRole(firstDeptRole[0], true));
-      } else if (typeof firstDeptRole === 'string') {
-        setDeptRole(normalizeRole(firstDeptRole, true));
-      } else {
-        setDeptRole('Leitor');
+      // Preserva mapa de papéis por departamento quando existentes
+      const normalizedMap: Record<string, string> = {};
+      if (userToEdit.department_roles) {
+        for (const [deptName, roles] of Object.entries(userToEdit.department_roles)) {
+          if (Array.isArray(roles) && roles.length > 0) {
+            normalizedMap[deptName] = normalizeRole(roles[0], true);
+          } else if (typeof roles === 'string') {
+            normalizedMap[deptName] = normalizeRole(roles, true);
+          }
+        }
       }
+      setOriginalDeptRoles(normalizedMap);
+
+      // Papel departamental inferido
+      const firstDeptRole = Object.values(normalizedMap)[0];
+      setDeptRole(firstDeptRole ?? 'Leitor');
     } else {
       // Novo Colaborador
       setUsername('');
@@ -127,9 +135,22 @@ export function AdminUserDialog({
       setIsActive(true);
       setGlobalRole('Leitor');
       setDeptRole('Leitor');
+      setOriginalDeptRoles({});
       setSelectedDepts([]);
     }
   }, [isOpen, userToEdit]);
+
+  // Fecha o modal com tecla Escape quando não estiver enviando
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -146,6 +167,16 @@ export function AdminUserDialog({
     } else if (globalRole === 'Administrador') {
       setGlobalRole('Leitor');
     }
+  };
+
+  const handleGlobalRoleChange = (val: string) => {
+    setGlobalRole(val);
+    setIsAdmin(val === 'Administrador');
+  };
+
+  const handleDeptRoleChange = (val: string) => {
+    setDeptRole(val);
+    setHasChangedDeptRole(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -173,7 +204,11 @@ export function AdminUserDialog({
 
     const deptRolesMap: Record<string, string> = {};
     selectedDepts.forEach((dept) => {
-      deptRolesMap[dept] = deptRole;
+      if (!hasChangedDeptRole && originalDeptRoles[dept]) {
+        deptRolesMap[dept] = originalDeptRoles[dept];
+      } else {
+        deptRolesMap[dept] = deptRole;
+      }
     });
 
     setIsSubmitting(true);
@@ -181,7 +216,7 @@ export function AdminUserDialog({
       if (isEditing && userToEdit) {
         const payload = {
           display_name: displayName.trim(),
-          email: email.trim() || undefined,
+          email: email.trim(),
           password: password.trim() ? password.trim() : undefined,
           is_admin: isAdmin,
           is_active: isActive,
@@ -362,8 +397,8 @@ export function AdminUserDialog({
                 </label>
                 <Select
                   value={globalRole}
-                  disabled={isAdmin || isSubmitting}
-                  onChange={setGlobalRole}
+                  disabled={isSubmitting}
+                  onChange={handleGlobalRoleChange}
                   options={GLOBAL_ROLES}
                   ariaLabel="Papel Global do Colaborador"
                 />
@@ -376,7 +411,7 @@ export function AdminUserDialog({
                 <Select
                   value={deptRole}
                   disabled={isSubmitting}
-                  onChange={setDeptRole}
+                  onChange={handleDeptRoleChange}
                   options={DEPT_ROLES}
                   ariaLabel="Papel Padrão nos Departamentos"
                 />

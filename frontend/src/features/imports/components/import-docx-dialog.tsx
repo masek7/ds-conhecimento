@@ -44,14 +44,19 @@ export function ImportDocxDialog() {
   const [isConfirming, setIsConfirming] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
-  // Inicializa departamento
+  // Valida e sincroniza o departamento selecionado contra a lista acessível atual
   React.useEffect(() => {
-    if (isImportDocxOpen && departments && departments.length > 0 && !selectedDeptId) {
+    if (!isImportDocxOpen || !departments) return;
+    const validDept = departments.find((d) => d.id === selectedDeptId);
+    if (!validDept) {
       const first = departments[0];
-      setSelectedDeptId(first.id);
-      setSelectedDeptSlug(first.slug);
+      setSelectedDeptId(first?.id ?? '');
+      setSelectedDeptSlug(first?.slug ?? '');
+      setCategoryId('');
+    } else if (validDept.slug !== selectedDeptSlug) {
+      setSelectedDeptSlug(validDept.slug);
     }
-  }, [isImportDocxOpen, departments, selectedDeptId]);
+  }, [isImportDocxOpen, departments, selectedDeptId, selectedDeptSlug]);
 
   // Reseta ao abrir e fecha com Escape
   React.useEffect(() => {
@@ -290,8 +295,10 @@ export function ImportDocxDialog() {
                   accept=".docx"
                   disabled={isUploading}
                   onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      void handleFileChange(e.target.files[0]);
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) {
+                      void handleFileChange(file);
                     }
                   }}
                   className="hidden"

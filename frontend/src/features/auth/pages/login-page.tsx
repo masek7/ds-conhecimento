@@ -129,7 +129,7 @@ export function LoginPage() {
           {activeAlertMessage ? (
             <div
               role="alert"
-              className="mt-5 flex items-start gap-2.5 rounded-lg border border-red-200 bg-danger-bg px-3.5 py-3 text-xs text-danger"
+              className="mt-5 flex items-start gap-2.5 rounded-lg border border-danger-border bg-danger-bg px-3.5 py-3 text-xs text-danger"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span className="leading-relaxed font-medium">{activeAlertMessage}</span>

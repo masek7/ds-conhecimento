@@ -31,7 +31,8 @@ export function extractCleanTitle(title?: string | null, slug?: string | null): 
   clean = clean.replace(/^([A-Z]{2,5}(?:-[A-Z0-9]{2,5})*-\d{2,5})[:\s-]*/i, '').trim();
   // Remove slug se idêntico ao início
   if (slug) {
-    clean = clean.replace(new RegExp(`^${slug}[:\\s-]*`, 'i'), '').trim();
+    const escapedSlug = slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    clean = clean.replace(new RegExp(`^${escapedSlug}[:\\s-]*`, 'i'), '').trim();
   }
   return clean || title;
 }

@@ -7,6 +7,7 @@ import {
   FolderKanban,
   FileText,
   CheckCircle2,
+  AlertTriangle,
   RefreshCw,
   Search,
   X,
@@ -620,7 +621,11 @@ export function CatalogPage({
           {/* Rodapé de Telemetria Real com o Backend FastAPI (/api/health) */}
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-default bg-surface-secondary/60 px-4 py-3 text-xs text-ink-secondary">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+              {isHealthError ? (
+                <AlertTriangle className="h-4 w-4 text-danger" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 text-success" />
+              )}
               <span>
                 <strong>Integração FastAPI (/api/health):</strong>{' '}
                 {isHealthLoading

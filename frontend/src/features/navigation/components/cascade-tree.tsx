@@ -89,7 +89,7 @@ function getEditorialStatusMeta(status?: string): {
   if (status === 'draft') {
     return {
       label: 'Rascunho',
-      dotClass: 'bg-slate-400',
+      dotClass: 'bg-ink-muted',
       title: 'Status: Rascunho',
     };
   }
@@ -134,7 +134,7 @@ function resolveRouteBranch(
   return {};
 }
 
-export function CascadeTree() {
+export function CascadeTree({ idPrefix = '' }: { idPrefix?: string } = {}) {
   const location = useLocation();
   const { user } = useAuth();
   const { data: navTree, isLoading, isError, isFetching, refetch } = useNavigationTreeQuery();
@@ -144,6 +144,10 @@ export function CascadeTree() {
 
   const [expandedDepts, setExpandedDepts] = React.useState<Set<string>>(new Set());
   const [expandedCats, setExpandedCats] = React.useState<Set<string>>(new Set());
+  const expandedDeptsRef = React.useRef(expandedDepts);
+  const expandedCatsRef = React.useRef(expandedCats);
+  expandedDeptsRef.current = expandedDepts;
+  expandedCatsRef.current = expandedCats;
 
   const lastStorageKeyRef = React.useRef<string | null>(null);
   const initializedStorageKeyRef = React.useRef<string | null>(null);
@@ -153,8 +157,12 @@ export function CascadeTree() {
     if (lastStorageKeyRef.current !== storageKey) {
       lastStorageKeyRef.current = storageKey;
       initializedStorageKeyRef.current = null;
-      setExpandedDepts(new Set());
-      setExpandedCats(new Set());
+      const emptyDepts = new Set<string>();
+      const emptyCats = new Set<string>();
+      expandedDeptsRef.current = emptyDepts;
+      expandedCatsRef.current = emptyCats;
+      setExpandedDepts(emptyDepts);
+      setExpandedCats(emptyCats);
     }
   }, [storageKey]);
 
@@ -211,6 +219,8 @@ export function CascadeTree() {
       needsSave = true;
     }
 
+    expandedDeptsRef.current = nextDepts;
+    expandedCatsRef.current = nextCats;
     setExpandedDepts(nextDepts);
     setExpandedCats(nextCats);
     if (needsSave) {
@@ -230,8 +240,8 @@ export function CascadeTree() {
     const { deptSlug, catKey } = resolveRouteBranch(location.pathname, navTree);
     if (!deptSlug && !catKey) return;
 
-    const nextDepts = new Set(expandedDepts);
-    const nextCats = new Set(expandedCats);
+    const nextDepts = new Set(expandedDeptsRef.current);
+    const nextCats = new Set(expandedCatsRef.current);
     let changed = false;
 
     if (deptSlug && !nextDepts.has(deptSlug)) {
@@ -244,6 +254,8 @@ export function CascadeTree() {
     }
 
     if (changed) {
+      expandedDeptsRef.current = nextDepts;
+      expandedCatsRef.current = nextCats;
       setExpandedDepts(nextDepts);
       setExpandedCats(nextCats);
       savePersistedNavigationExpansion(storageKey, nextDepts, nextCats);
@@ -404,7 +416,7 @@ export function CascadeTree() {
               location.pathname.startsWith(`/documents/${dept.slug}/`);
             const isExpanded = expandedDepts.has(dept.slug);
             const hasCategories = Boolean(dept.categories && dept.categories.length > 0);
-            const deptListId = `nav-dept-${dept.slug}`;
+            const deptListId = `${idPrefix}nav-dept-${dept.slug}`;
 
             return (
               <li key={dept.id || dept.slug} className="space-y-0.5">
@@ -481,7 +493,7 @@ export function CascadeTree() {
                         );
                       const isCatExpanded = expandedCats.has(catKey);
                       const hasDocuments = Boolean(cat.documents && cat.documents.length > 0);
-                      const catListId = `nav-cat-${dept.slug}-${cat.slug}`;
+                      const catListId = `${idPrefix}nav-cat-${dept.slug}-${cat.slug}`;
 
                       return (
                         <li key={cat.id || cat.slug} className="space-y-0.5">

@@ -52,7 +52,10 @@ class TestTrilha2Features(unittest.TestCase):
         self.db.close()
 
     def test_upload_document_media_image_and_validation(self):
-        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        from PIL import Image as PILImage
+        png_buf = io.BytesIO()
+        PILImage.new("RGB", (2, 2), color=(15, 23, 42)).save(png_buf, format="PNG")
+        png_bytes = png_buf.getvalue()
         upload = UploadFile(
             file=io.BytesIO(png_bytes),
             filename="fluxo-senhas.png",

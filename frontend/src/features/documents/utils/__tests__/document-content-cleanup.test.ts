@@ -161,5 +161,8 @@ Padronizar a rotina de virada de mês.`);
     expect(extractCleanTitle('MAN-FIN-001 - Manual de Reembolso', 'manual-reembolso')).toBe(
       'Manual de Reembolso',
     );
+    // Metacaracteres regex no slug não devem causar SyntaxError
+    expect(extractCleanTitle('pop-(v2): Guia Seguro', 'pop-(v2)')).toBe('Guia Seguro');
+    expect(extractCleanTitle('manual+rh: Integração', 'manual+rh')).toBe('Integração');
   });
 });

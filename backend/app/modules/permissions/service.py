@@ -26,6 +26,17 @@ def get_user_effective_permissions(user: User, db: Session) -> dict:
         "department_roles": department_roles
     }
 
+ACTION_PERMISSION_MAP = {
+    "view": "doc.view",
+    "edit": "doc.edit",
+    "create": "doc.create",
+    "publish": "doc.publish",
+    "delete": "doc.delete",
+    "comment": "doc.comment",
+    "archive": "doc.archive",
+}
+
+
 def check_document_access(user: User, document: Document, action: str, db: Session) -> bool:
     """
     Avalia acesso com base na precedência aprovada no ADR-005:
@@ -35,22 +46,31 @@ def check_document_access(user: User, document: Document, action: str, db: Sessi
     4. Papel Global
     5. Negação Padrão (Deny-by-default)
     """
-    # 1. Deny explícito por documento
+    mapped_key = ACTION_PERMISSION_MAP.get(action, action)
+    matching_keys = list({mapped_key, action, "*", "admin.all"})
+    user_dept_ids = [m.department_id for m in user.departments]
+
+    # 1. Deny explícito por documento (filtrado pela ação/permissão)
+    deny_target_filter = DocumentPermission.user_id == user.id
+    if user_dept_ids:
+        deny_target_filter = deny_target_filter | DocumentPermission.department_id.in_(user_dept_ids)
+
     explicit_deny = db.query(DocumentPermission).filter(
         DocumentPermission.document_id == document.id,
         DocumentPermission.effect == "deny",
-        (DocumentPermission.user_id == user.id) |
-        (DocumentPermission.department_id.in_([m.department_id for m in user.departments]))
+        DocumentPermission.permission_key.in_(matching_keys),
+        deny_target_filter,
     ).first()
 
     if explicit_deny:
         return False
 
-    # 2. Allow explícito por documento
+    # 2. Allow explícito por documento (filtrado pela ação/permissão)
     explicit_allow = db.query(DocumentPermission).filter(
         DocumentPermission.document_id == document.id,
         DocumentPermission.effect == "allow",
-        DocumentPermission.user_id == user.id
+        DocumentPermission.permission_key.in_(matching_keys),
+        DocumentPermission.user_id == user.id,
     ).first()
 
     if explicit_allow:
@@ -74,6 +94,9 @@ def check_document_access(user: User, document: Document, action: str, db: Sessi
     ):
         if action in ["view", "edit", "create", "publish", "delete", "comment", "archive"]:
             return True
+
+    if "Leitor" in dept_roles and action in ("view", "comment") and document.status == "published":
+        return True
 
     # 4. Papel Global
     if "Leitor" in perms_info["global_roles"] or "Editor" in perms_info["global_roles"]:

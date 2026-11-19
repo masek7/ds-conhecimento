@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Building2, FolderTree, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
@@ -95,7 +96,7 @@ export function AdminDepartmentDialog({
       <div className="flex w-full max-w-md flex-col rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-primary/10 text-brand-primary">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10 text-brand">
               <Building2 className="h-4 w-4" />
             </div>
             <h2 id="admin-dept-dialog-title" className="text-sm font-bold text-ink">
@@ -152,15 +153,19 @@ export function AdminDepartmentDialog({
             />
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-ink-secondary">
-            <input
-              type="checkbox"
+          <div
+            onClick={() => !isSubmitting && setIsActive((prev) => !prev)}
+            className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary select-none"
+          >
+            <Checkbox
+              id="admin-dept-is-active"
               checked={isActive}
-              onChange={(e) => setIsActive(e.target.checked)}
-              className="h-4 w-4 rounded border-border-default accent-brand-primary"
+              disabled={isSubmitting}
+              ariaLabel="Departamento ativo na navegação"
+              onCheckedChange={setIsActive}
             />
             <span>Departamento ativo na navegação</span>
-          </label>
+          </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
@@ -255,7 +260,7 @@ export function AdminCategoryDialog({
       <div className="flex w-full max-w-md flex-col rounded-2xl border border-border-default bg-surface-elevated shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-primary/10 text-brand-primary">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10 text-brand">
               <FolderTree className="h-4 w-4" />
             </div>
             <h2 id="admin-cat-dialog-title" className="text-sm font-bold text-ink">

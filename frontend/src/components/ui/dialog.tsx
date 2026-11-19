@@ -21,6 +21,8 @@ export function Dialog({
   footer,
   className,
 }: DialogProps) {
+  const titleId = React.useId();
+
   React.useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -38,7 +40,7 @@ export function Dialog({
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="ds-dialog-title"
+      aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[1px]"
     >
       <div
@@ -49,7 +51,7 @@ export function Dialog({
       >
         <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
           <div>
-            <h2 id="ds-dialog-title" className="text-base font-bold text-ink">
+            <h2 id={titleId} className="text-base font-bold text-ink">
               {title}
             </h2>
             {description ? (

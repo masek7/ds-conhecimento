@@ -15,8 +15,10 @@ import {
   FolderTree,
   Plus,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import {
@@ -24,7 +26,7 @@ import {
   ErrorState,
 } from '@/components/layout/state-views';
 import { useToast } from '@/components/ui/toast';
-import { getApiErrorMessage } from '@/lib/api-client';
+import { apiClient, getApiErrorMessage } from '@/lib/api-client';
 import {
   fetchAdminUsersApi,
   updateAdminUserStatusApi,
@@ -55,6 +57,10 @@ export function GovernancePage() {
   const [deptToEdit, setDeptToEdit] = React.useState<AdminDepartmentItem | null>(null);
   const [isCatDialogOpen, setIsCatDialogOpen] = React.useState(false);
   const [catToEdit, setCatToEdit] = React.useState<AdminCategoryItem | null>(null);
+  const [catToDelete, setCatToDelete] = React.useState<AdminCategoryItem | null>(null);
+  const [deletingCatId, setDeletingCatId] = React.useState<string | null>(null);
+  const [togglingUserId, setTogglingUserId] = React.useState<number | string | null>(null);
+  const [isExportingCsv, setIsExportingCsv] = React.useState(false);
 
   const handleOpenCreateModal = () => {
     setUserToEdit(null);
@@ -95,6 +101,7 @@ export function GovernancePage() {
   const {
     data: adminDepartments = [],
     isLoading: isDeptsLoading,
+    isError: isDeptsError,
     refetch: refetchDepts,
   } = useQuery({
     queryKey: ['admin', 'departments'],
@@ -106,6 +113,7 @@ export function GovernancePage() {
   const {
     data: adminCategories = [],
     isLoading: isCatsLoading,
+    isError: isCatsError,
     refetch: refetchCats,
   } = useQuery({
     queryKey: ['admin', 'categories'],
@@ -124,20 +132,28 @@ export function GovernancePage() {
     ]);
   };
 
-  const handleDeleteCategory = async (cat: AdminCategoryItem) => {
+  const handleConfirmDeleteCategory = async () => {
+    if (!catToDelete || deletingCatId) return;
+    const cat = catToDelete;
+    setDeletingCatId(cat.id);
     try {
       await deleteAdminCategoryApi(cat.id);
       toast.success('Categoria removida', `"${cat.name}" foi excluída.`);
+      setCatToDelete(null);
       await handleStructureSaved();
     } catch (err) {
       toast.error(
         'Não foi possível remover a categoria',
         getApiErrorMessage(err, 'Verifique se há documentos vinculados.')
       );
+    } finally {
+      setDeletingCatId(null);
     }
   };
 
   const handleToggleUserStatus = async (user: AdminUserItem) => {
+    if (togglingUserId !== null) return;
+    setTogglingUserId(user.id);
     try {
       await updateAdminUserStatusApi(user.id, !user.is_active);
       await queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
@@ -151,6 +167,31 @@ export function GovernancePage() {
         'Falha ao alterar status do colaborador',
         getApiErrorMessage(err, 'Não foi possível atualizar o status do colaborador.')
       );
+    } finally {
+      setTogglingUserId(null);
+    }
+  };
+
+  const handleExportAuditCsv = async () => {
+    if (isExportingCsv) return;
+    setIsExportingCsv(true);
+    try {
+      const blob = await apiClient.downloadBlob('/api/admin/audit/export/csv');
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const anchor = window.document.createElement('a');
+      anchor.href = downloadUrl;
+      anchor.download = 'trilha-auditoria-ds.csv';
+      window.document.body.appendChild(anchor);
+      anchor.click();
+      window.document.body.removeChild(anchor);
+      window.URL.revokeObjectURL(downloadUrl);
+    } catch (err) {
+      toast.error(
+        'Falha ao exportar auditoria CSV',
+        getApiErrorMessage(err, 'Não foi possível exportar a trilha de auditoria.')
+      );
+    } finally {
+      setIsExportingCsv(false);
     }
   };
 
@@ -172,7 +213,7 @@ export function GovernancePage() {
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-border-default pb-5 sm:flex-row sm:items-center">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-            <ShieldCheck className="h-4 w-4 text-emerald-700" />
+            <ShieldCheck className="h-4 w-4 text-success" />
             <span>Módulo Administrativo &amp; Conformidade</span>
           </div>
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
@@ -299,7 +340,7 @@ export function GovernancePage() {
                         <td className="px-4 py-3 text-ink-secondary">{u.email || '-'}</td>
                         <td className="px-4 py-3">
                           {u.is_admin ? (
-                            <span className="rounded bg-brand-subtle px-2 py-0.5 font-semibold text-brand">
+                            <span className="rounded bg-surface-tertiary px-2 py-0.5 font-semibold text-brand">
                               Administrador
                             </span>
                           ) : (
@@ -317,7 +358,7 @@ export function GovernancePage() {
                         </td>
                         <td className="px-4 py-3 text-center">
                           {u.is_active ? (
-                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                            <span className="inline-flex items-center gap-1 font-semibold text-success">
                               <CheckCircle className="h-3 w-3" /> Ativo
                             </span>
                           ) : (
@@ -342,6 +383,7 @@ export function GovernancePage() {
                               type="button"
                               variant="outline"
                               size="sm"
+                              disabled={togglingUserId === u.id}
                               onClick={() => void handleToggleUserStatus(u)}
                               className={`h-6 px-2 text-[11px] font-medium ${
                                 u.is_active
@@ -349,7 +391,11 @@ export function GovernancePage() {
                                   : 'text-success hover:bg-success-bg'
                               }`}
                             >
-                              {u.is_active ? 'Desativar' : 'Reativar'}
+                              {togglingUserId === u.id
+                                ? 'Atualizando...'
+                                : u.is_active
+                                  ? 'Desativar'
+                                  : 'Reativar'}
                             </Button>
                           </div>
                         </td>
@@ -367,7 +413,7 @@ export function GovernancePage() {
           <section className="space-y-3 rounded-xl border border-border-default bg-surface p-4 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-brand-primary" />
+                <Building2 className="h-4 w-4 text-brand" />
                 <h2 className="text-sm font-bold text-ink">Departamentos</h2>
               </div>
               <Button
@@ -385,6 +431,12 @@ export function GovernancePage() {
             </div>
             {isDeptsLoading ? (
               <LoadingState title="Carregando departamentos..." />
+            ) : isDeptsError ? (
+              <ErrorState
+                title="Erro ao carregar departamentos"
+                message="Não foi possível consultar a lista de departamentos corporativos."
+                onRetry={() => void refetchDepts()}
+              />
             ) : (
               <div className="divide-y divide-border-subtle">
                 {adminDepartments.map((dept) => (
@@ -411,6 +463,8 @@ export function GovernancePage() {
                       type="button"
                       variant="outline"
                       size="sm"
+                      aria-label={`Editar departamento ${dept.name}`}
+                      title={`Editar departamento ${dept.name}`}
                       onClick={() => {
                         setDeptToEdit(dept);
                         setIsDeptDialogOpen(true);
@@ -428,7 +482,7 @@ export function GovernancePage() {
           <section className="space-y-3 rounded-xl border border-border-default bg-surface p-4 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <FolderTree className="h-4 w-4 text-brand-primary" />
+                <FolderTree className="h-4 w-4 text-brand" />
                 <h2 className="text-sm font-bold text-ink">Categorias</h2>
               </div>
               <Button
@@ -446,6 +500,12 @@ export function GovernancePage() {
             </div>
             {isCatsLoading ? (
               <LoadingState title="Carregando categorias..." />
+            ) : isCatsError ? (
+              <ErrorState
+                title="Erro ao carregar categorias"
+                message="Não foi possível consultar a lista de categorias cadastradas."
+                onRetry={() => void refetchCats()}
+              />
             ) : (
               <div className="divide-y divide-border-subtle">
                 {adminCategories.map((cat) => (
@@ -466,6 +526,8 @@ export function GovernancePage() {
                         type="button"
                         variant="outline"
                         size="sm"
+                        aria-label={`Editar categoria ${cat.name}`}
+                        title={`Editar categoria ${cat.name}`}
                         onClick={() => {
                           setCatToEdit(cat);
                           setIsCatDialogOpen(true);
@@ -478,9 +540,11 @@ export function GovernancePage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => void handleDeleteCategory(cat)}
+                        disabled={deletingCatId === cat.id}
+                        onClick={() => setCatToDelete(cat)}
                         className="h-7 px-2 text-xs text-danger hover:text-danger"
                         aria-label={`Excluir categoria ${cat.name}`}
+                        title={`Excluir categoria ${cat.name}`}
                       >
                         <Trash2 className="h-3 w-3" />
                       </Button>
@@ -514,14 +578,21 @@ export function GovernancePage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <a
-                href="/api/admin/audit/export/csv"
-                download="trilha-auditoria-ds.csv"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-semibold text-ink hover:bg-surface-secondary"
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isExportingCsv}
+                onClick={() => void handleExportAuditCsv()}
+                className="gap-1.5 text-xs font-semibold"
               >
-                <Download className="h-3.5 w-3.5" />
-                <span>Exportar CSV Oficial</span>
-              </a>
+                {isExportingCsv ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>{isExportingCsv ? 'Exportando CSV...' : 'Exportar CSV Oficial'}</span>
+              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -616,6 +687,57 @@ export function GovernancePage() {
         onClose={() => setIsCatDialogOpen(false)}
         onSaved={handleStructureSaved}
       />
+
+      <Dialog
+        open={catToDelete !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && deletingCatId === null) {
+            setCatToDelete(null);
+          }
+        }}
+        title="Excluir categoria"
+        description={
+          catToDelete
+            ? `Confirme a remoção da categoria "${catToDelete.name}".`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deletingCatId !== null}
+              onClick={() => setCatToDelete(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              disabled={deletingCatId !== null}
+              onClick={() => void handleConfirmDeleteCategory()}
+            >
+              {deletingCatId !== null ? 'Excluindo...' : 'Confirmar Exclusão'}
+            </Button>
+          </>
+        }
+      >
+        {catToDelete ? (
+          <div className="space-y-2 text-xs text-ink-secondary">
+            <p>
+              Você está prestes a excluir permanentemente a categoria{' '}
+              <strong className="text-ink">{catToDelete.name}</strong> ({catToDelete.department_name}).
+            </p>
+            {catToDelete.document_count > 0 ? (
+              <p className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 font-medium text-danger">
+                Esta categoria possui {catToDelete.document_count} manual(is) vinculado(s) e só poderá ser removida após desvinculá-los.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </Dialog>
     </div>
   );
 }

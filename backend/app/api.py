@@ -11,10 +11,12 @@ import zipfile
 from collections import defaultdict
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File, Form
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from PIL import Image
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, text
+from sqlalchemy import func, or_, text
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -26,7 +28,7 @@ from app.models.entities import (
 )
 from app.modules.permissions.service import check_document_access, get_user_effective_permissions
 from app.modules.importer.service import (
-    extract_docx_content, calculate_sha256,
+    extract_docx_content, calculate_sha256, slugify,
     STORAGE_TEMP_DIR, STORAGE_ORIGINALS_DIR, STORAGE_MEDIA_DIR
 )
 from app.modules.export.pdf_service import generate_document_pdf
@@ -99,8 +101,15 @@ def can_user_import_documents(
     perms = get_user_effective_permissions(user, db)
     if perms["is_admin"]:
         return True
-    if any(r in IMPORT_AUTHORIZED_ROLES for r in perms.get("global_roles", [])):
-        return True
+
+    has_global_import_role = any(
+        r in IMPORT_AUTHORIZED_ROLES for r in perms.get("global_roles", [])
+    )
+    if has_global_import_role:
+        if department_id is None:
+            return True
+        if not user.departments or any(m.department_id == department_id for m in user.departments):
+            return True
 
     dept_roles_map = perms.get("department_roles", {})
     if department_id is not None:
@@ -120,9 +129,6 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 
     if not token:
         token = request.cookies.get("ds_auth_token")
-
-    if not token and hasattr(request, "scope") and isinstance(request.scope, dict) and "query_string" in request.scope:
-        token = request.query_params.get("token")
 
     if token:
         payload = decode_access_token(token)
@@ -209,35 +215,75 @@ def health_check(db: Session = Depends(get_db)):
     """
     try:
         db.execute(text("SELECT 1"))
-        db_status = "connected"
-    except Exception as e:
-        db_status = f"unhealthy: {str(e)}"
+    except Exception:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "degraded",
+                "service": "ds-conhecimento",
+                "database": "unhealthy",
+            },
+        )
 
     return {
-        "status": "healthy" if db_status == "connected" else "degraded",
+        "status": "healthy",
         "service": "ds-conhecimento",
-        "database": db_status
+        "database": "connected",
     }
 
 _LOGIN_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
 LOGIN_RATE_LIMIT_MAX = 10
+LOGIN_IP_RATE_LIMIT_MAX = 30
 LOGIN_RATE_LIMIT_WINDOW_SEC = 300
 
 
+def _get_client_ip(request: Optional[Request]) -> str:
+    return request.client.host if request and request.client else "local"
+
+
 def _get_login_rate_key(request: Optional[Request], identifier: str) -> str:
-    client_ip = request.client.host if request and request.client else "local"
-    return f"{client_ip}:{identifier.lower()}"
+    client_ip = _get_client_ip(request)
+    return f"{client_ip}:{identifier.strip().lower()}"
 
 
-def _check_login_rate_limit(key: str) -> None:
+def _get_login_ip_rate_key(client_ip: str) -> str:
+    return f"__ip__:{client_ip}"
+
+
+def _prune_login_attempts(now: float) -> None:
+    stale_keys = []
+    for k, timestamps in _LOGIN_ATTEMPTS.items():
+        recent = [ts for ts in timestamps if now - ts < LOGIN_RATE_LIMIT_WINDOW_SEC]
+        if recent:
+            _LOGIN_ATTEMPTS[k] = recent
+        else:
+            stale_keys.append(k)
+    for k in stale_keys:
+        _LOGIN_ATTEMPTS.pop(k, None)
+
+
+def _check_login_rate_limit(key: str, client_ip: Optional[str] = None) -> None:
     now = time.time()
-    recent = [ts for ts in _LOGIN_ATTEMPTS.get(key, []) if now - ts < LOGIN_RATE_LIMIT_WINDOW_SEC]
-    _LOGIN_ATTEMPTS[key] = recent
-    if len(recent) >= LOGIN_RATE_LIMIT_MAX:
+    _prune_login_attempts(now)
+    if len(_LOGIN_ATTEMPTS.get(key, [])) >= LOGIN_RATE_LIMIT_MAX:
         raise HTTPException(
             status_code=429,
             detail="Muitas tentativas de login falhas. Aguarde alguns minutos e tente novamente.",
         )
+    if client_ip is not None:
+        ip_key = _get_login_ip_rate_key(client_ip)
+        if len(_LOGIN_ATTEMPTS.get(ip_key, [])) >= LOGIN_IP_RATE_LIMIT_MAX:
+            raise HTTPException(
+                status_code=429,
+                detail="Muitas tentativas de login falhas a partir deste endereço. Aguarde alguns minutos e tente novamente.",
+            )
+
+
+def _record_login_failure(key: str, client_ip: Optional[str] = None) -> None:
+    now = time.time()
+    _LOGIN_ATTEMPTS[key].append(now)
+    if client_ip is not None:
+        _LOGIN_ATTEMPTS[_get_login_ip_rate_key(client_ip)].append(now)
 
 
 @api_router.post("/auth/login")
@@ -247,16 +293,17 @@ def login(
     response: Response = None,
     request: Request = None,
 ):
-    identifier = req.username.strip()
+    identifier = req.username.strip().lower()
+    client_ip = _get_client_ip(request)
     rate_key = _get_login_rate_key(request, identifier)
-    _check_login_rate_limit(rate_key)
+    _check_login_rate_limit(rate_key, client_ip=client_ip)
 
     user = db.query(User).filter(
-        or_(User.username == identifier, User.email == identifier)
+        or_(func.lower(User.username) == identifier, func.lower(User.email) == identifier)
     ).first()
 
     if not user or not verify_password(req.password, user.password_hash):
-        _LOGIN_ATTEMPTS[rate_key].append(time.time())
+        _record_login_failure(rate_key, client_ip=client_ip)
         raise HTTPException(
             status_code=401,
             detail="Credenciais inválidas. Verifique usuário/e-mail e senha corporativa."
@@ -568,12 +615,17 @@ def get_navigation_tree(db: Session = Depends(get_db), user: User = Depends(get_
     return tree
 
 @api_router.get("/categories")
-def list_categories(dept_slug: Optional[str] = None, db: Session = Depends(get_db)):
+def list_categories(
+    dept_slug: Optional[str] = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     query = db.query(Category)
     if dept_slug:
         dept = db.query(Department).filter_by(slug=dept_slug).first()
-        if dept:
-            query = query.filter(or_(Category.department_id == dept.id, Category.department_id.is_(None)))
+        if not dept:
+            return []
+        query = query.filter(or_(Category.department_id == dept.id, Category.department_id.is_(None)))
     cats = query.all()
     return [{
         "id": c.id,
@@ -619,14 +671,22 @@ def list_documents(
     db: Session = Depends(get_db)
 ):
     query = db.query(Document)
+    resolved_dept = None
     if dept:
-        d = db.query(Department).filter_by(slug=dept).first()
-        if d:
-            query = query.filter(Document.department_id == d.id)
+        resolved_dept = db.query(Department).filter_by(slug=dept).first()
+        if not resolved_dept:
+            return []
+        query = query.filter(Document.department_id == resolved_dept.id)
     if cat:
-        c = db.query(Category).filter_by(slug=cat).first()
-        if c:
-            query = query.filter(Document.category_id == c.id)
+        cat_query = db.query(Category.id).filter(Category.slug == cat)
+        if resolved_dept is not None:
+            cat_query = cat_query.filter(
+                or_(Category.department_id == resolved_dept.id, Category.department_id.is_(None))
+            )
+        matching_cat_ids = [row[0] for row in cat_query.all()]
+        if not matching_cat_ids:
+            return []
+        query = query.filter(Document.category_id.in_(matching_cat_ids))
     if status:
         if status == "draft":
             draft_doc_ids = [
@@ -773,7 +833,10 @@ def get_document_details(
     # Por padrão, exibe a versão publicada vigente (ou mais recente se ainda não publicado)
     active_ver = pub_ver or latest_ver
 
-    versions = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).all()
+    versions_query = db.query(DocumentVersion).filter_by(document_id=doc.id)
+    if not can_edit and pub_ver is not None:
+        versions_query = versions_query.filter(DocumentVersion.version_number <= pub_ver.version_number)
+    versions = versions_query.order_by(DocumentVersion.version_number.desc()).all()
     drafts = [
         dr
         for dr in db.query(DocumentDraft)
@@ -862,9 +925,18 @@ def get_specific_version(
     if not doc or not check_document_access(user, doc, "view", db):
         raise HTTPException(status_code=403, detail="Acesso não autorizado")
 
+    can_edit = check_document_access(user, doc, "edit", db)
+    if not can_edit and doc.status != "published":
+        raise HTTPException(status_code=403, detail="Acesso não autorizado a versões não publicadas")
+
     ver = db.query(DocumentVersion).filter_by(document_id=doc_id, version_number=version_number).first()
     if not ver:
         raise HTTPException(status_code=404, detail="Versão não encontrada")
+
+    if not can_edit and doc.published_version_id:
+        pub_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
+        if pub_ver and ver.version_number > pub_ver.version_number:
+            raise HTTPException(status_code=403, detail="Acesso não autorizado a versões não publicadas")
 
     return {
         "version_number": ver.version_number,
@@ -915,7 +987,8 @@ def export_document_pdf(
         db_session=db
     )
 
-    filename = f"{doc.slug}-v{active_ver.version_number}.pdf"
+    safe_slug = re.sub(r'["\r\n\\;]', "", doc.slug or "documento").strip() or "documento"
+    filename = f"{safe_slug}-v{active_ver.version_number}.pdf"
     headers = {
         "Content-Disposition": f'attachment; filename="{filename}"'
     }
@@ -933,6 +1006,31 @@ def export_document_pdf(
 
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
+def _attach_tags_to_document(db: Session, doc: Document, tags: Optional[List[str]]) -> None:
+    if not tags:
+        return
+    seen_tag_slugs: set[str] = set()
+    tag_cache: dict[str, Tag] = {}
+    for raw_tag in tags:
+        t_name = (raw_tag or "").strip()
+        if not t_name:
+            continue
+        t_slug = slugify(t_name)
+        if not t_slug or t_slug in seen_tag_slugs:
+            continue
+        seen_tag_slugs.add(t_slug)
+        tag = tag_cache.get(t_slug)
+        if tag is None:
+            tag = db.query(Tag).filter(or_(Tag.slug == t_slug, Tag.name == t_name)).first()
+            if not tag:
+                tag = Tag(name=t_name, slug=t_slug)
+                db.add(tag)
+                db.flush()
+            tag_cache[t_slug] = tag
+        if tag not in doc.tags:
+            doc.tags.append(tag)
+
+
 @api_router.post("/documents")
 def create_document(
     req: CreateDocumentRequest,
@@ -942,12 +1040,18 @@ def create_document(
     dept = db.query(Department).filter_by(id=req.department_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento não encontrado")
+    if not dept.is_active:
+        raise HTTPException(status_code=400, detail="Departamento selecionado está inativo.")
 
     if not can_user_import_documents(user, db, department_id=dept.id):
         raise HTTPException(
             status_code=403,
             detail="Sem permissão para criar procedimentos neste departamento.",
         )
+
+    clean_slug = slugify(req.slug or "")
+    if not clean_slug:
+        raise HTTPException(status_code=400, detail="Slug do documento inválido.")
 
     resolved_category_id = req.category_id.strip() if req.category_id and req.category_id.strip() else None
     if resolved_category_id is not None:
@@ -959,13 +1063,13 @@ def create_document(
             )
 
     # Verifica se já existe slug no departamento
-    existing = db.query(Document).filter_by(department_id=dept.id, slug=req.slug).first()
+    existing = db.query(Document).filter_by(department_id=dept.id, slug=clean_slug).first()
     if existing:
         raise HTTPException(status_code=400, detail="Já existe um documento com este slug neste departamento.")
 
     new_doc = Document(
         title=req.title,
-        slug=req.slug,
+        slug=clean_slug,
         description=req.description,
         department_id=dept.id,
         category_id=resolved_category_id,
@@ -973,15 +1077,8 @@ def create_document(
         status="draft"
     )
 
-    if req.tags:
-        for t_name in req.tags:
-            tag = db.query(Tag).filter_by(name=t_name).first()
-            if not tag:
-                tag = Tag(name=t_name, slug=t_name.lower().replace(" ", "-"))
-                db.add(tag)
-            new_doc.tags.append(tag)
-
     db.add(new_doc)
+    _attach_tags_to_document(db, new_doc, req.tags)
     db.flush()
 
     v1 = DocumentVersion(
@@ -1042,13 +1139,14 @@ def save_document_draft(
 
     next_ver_num = (latest_ver.version_number + 1) if latest_ver else 1
 
-    if req.title:
-        doc.title = req.title
+    resolved_title = req.title.strip() if (req.title and req.title.strip()) else doc.title
+    if req.title and req.title.strip() and doc.status != "published":
+        doc.title = resolved_title
 
     new_ver = DocumentVersion(
         document_id=doc.id,
         version_number=next_ver_num,
-        title_snapshot=doc.title,
+        title_snapshot=resolved_title,
         content_markdown=req.content_markdown,
         change_summary=req.change_summary or f"Nova versão de trabalho (v{next_ver_num})",
         created_by=user.id
@@ -1097,6 +1195,14 @@ def transition_document(
     if not doc:
         raise HTTPException(status_code=404, detail="Documento não encontrado")
 
+    now = datetime.now(timezone.utc)
+    active_lock = _cleanup_expired_lock(db, doc.id, now)
+    if active_lock and active_lock.user_id != user.id:
+        raise HTTPException(
+            status_code=423,
+            detail=_build_lock_status_payload(db, doc.id, user, now, lock=active_lock),
+        )
+
     target = req.target_status
     if target == "published":
         if not check_document_access(user, doc, "publish", db):
@@ -1104,18 +1210,23 @@ def transition_document(
         latest_ver = db.query(DocumentVersion).filter_by(document_id=doc.id).order_by(DocumentVersion.version_number.desc()).first()
         if not latest_ver:
             raise HTTPException(status_code=400, detail="Documento sem versões registradas")
+        if latest_ver.title_snapshot:
+            doc.title = latest_ver.title_snapshot
         doc.published_version_id = latest_ver.id
         doc.status = "published"
+        doc.archived_at = None
         action_name = "DOCUMENT_PUBLISH"
     elif target == "draft":
         if not check_document_access(user, doc, "edit", db):
             raise HTTPException(status_code=403, detail="Sem permissão para reabrir rascunho")
         doc.status = "draft"
+        doc.archived_at = None
         action_name = "DOCUMENT_REOPEN_DRAFT"
     elif target == "archived":
-        if not check_document_access(user, doc, "publish", db):
+        if not check_document_access(user, doc, "archive", db):
             raise HTTPException(status_code=403, detail="Sem permissão para arquivar")
         doc.status = "archived"
+        doc.archived_at = now
         action_name = "DOCUMENT_ARCHIVE"
     else:
         raise HTTPException(status_code=400, detail="Status inválido")
@@ -1168,14 +1279,7 @@ def update_document_classification(
         raise HTTPException(status_code=400, detail="Departamento de destino está inativo")
 
     if target_dept.id != doc.department_id:
-        perms_info = get_user_effective_permissions(user, db)
-        user_dept_ids = {m.department_id for m in user.departments}
-        has_target_access = (
-            perms_info["is_admin"]
-            or target_dept.id in perms_info["department_roles"]
-            or target_dept.id in user_dept_ids
-        )
-        if not has_target_access:
+        if not can_user_import_documents(user, db, department_id=target_dept.id):
             raise HTTPException(
                 status_code=403,
                 detail="Você não possui vínculo ou permissão no departamento de destino selecionado",
@@ -1323,6 +1427,8 @@ def create_document_draft(
             .filter_by(document_id=doc.id, version_number=req.base_version_number)
             .first()
         )
+        if not base_ver:
+            raise HTTPException(status_code=404, detail="Versão base não encontrada.")
     elif doc.published_version_id:
         base_ver = db.query(DocumentVersion).filter_by(id=doc.published_version_id).first()
     else:
@@ -1345,6 +1451,7 @@ def create_document_draft(
         status=draft_status,
     )
     db.add(draft)
+    db.flush()
     db.add(
         AuditLog(
             actor_user_id=user.id,
@@ -1691,6 +1798,20 @@ def acquire_document_lock(
             detail=_build_lock_status_payload(db, doc.id, user, now, lock=lock),
         )
 
+    if not lock:
+        queue_entries = (
+            db.query(DocumentEditQueue)
+            .filter_by(document_id=doc.id)
+            .order_by(DocumentEditQueue.requested_at.asc(), DocumentEditQueue.id.asc())
+            .all()
+        )
+        if queue_entries and queue_entries[0].user_id != user.id:
+            db.commit()
+            raise HTTPException(
+                status_code=423,
+                detail=_build_lock_status_payload(db, doc.id, user, now, lock=None),
+            )
+
     if lock and lock.user_id == user.id:
         lock.expires_at = now + timedelta(seconds=LOCK_TTL_SECONDS)
     else:
@@ -1703,7 +1824,15 @@ def acquire_document_lock(
         db.add(lock)
 
     db.query(DocumentEditQueue).filter_by(document_id=doc.id, user_id=user.id).delete()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        current_lock = _cleanup_expired_lock(db, doc.id, now)
+        raise HTTPException(
+            status_code=423,
+            detail=_build_lock_status_payload(db, doc.id, user, now, lock=current_lock),
+        )
     return _build_lock_status_payload(db, doc.id, user, now, lock=lock)
 
 
@@ -1978,15 +2107,20 @@ def add_comment(
     db: Session = Depends(get_db)
 ):
     doc = db.query(Document).filter_by(id=doc_id).first()
-    if not doc or not check_document_access(user, doc, "view", db):
+    if not doc or not check_document_access(user, doc, "comment", db):
         raise HTTPException(status_code=403, detail="Acesso não autorizado")
+
+    body_clean = (req.body or "").strip()
+    if not body_clean:
+        raise HTTPException(status_code=400, detail="O conteúdo do comentário não pode estar vazio.")
 
     resolved_version_id = req.version_id
     version_number = None
     if resolved_version_id:
         ver = db.query(DocumentVersion).filter_by(id=resolved_version_id, document_id=doc.id).first()
-        if ver:
-            version_number = ver.version_number
+        if not ver:
+            raise HTTPException(status_code=404, detail="Versão informada não encontrada para este documento.")
+        version_number = ver.version_number
     else:
         target_ver = None
         if doc.published_version_id:
@@ -2006,7 +2140,7 @@ def add_comment(
         document_id=doc.id,
         version_id=resolved_version_id,
         author_id=user.id,
-        body=req.body,
+        body=body_clean,
         anchor_data=req.anchor_data
     )
     db.add(new_comment)
@@ -2062,6 +2196,21 @@ def resolve_comment(
 MAX_BATCH_DOCX_FILES = 50
 MAX_BATCH_TOTAL_BYTES = 150 * 1024 * 1024  # 150 MB por lote
 
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+ALLOWED_ATTACHMENT_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt"}
+EXTENSION_MIME_MAP = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".csv": "text/csv",
+    ".txt": "text/plain",
+}
+
 
 def _validate_docx_bytes(contents: bytes) -> None:
     """Valida tamanho máximo e integridade estrutural OpenXML (.docx)."""
@@ -2116,9 +2265,18 @@ def _persist_imported_docx(
     change_summary: Optional[str],
     original_filename: Optional[str] = None,
     action_name: str = "DOCUMENT_IMPORT_DOCX",
+    tags: Optional[List[str]] = None,
 ) -> Document:
     """Persiste documento em rascunho, v1, arquivo original, Media e trilha de auditoria."""
-    temp_file = STORAGE_TEMP_DIR / f"{file_token}.docx"
+    try:
+        uuid.UUID(str(file_token))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=400, detail="Token de arquivo inválido.")
+
+    temp_root = STORAGE_TEMP_DIR.resolve()
+    temp_file = (STORAGE_TEMP_DIR / f"{file_token}.docx").resolve()
+    if not temp_file.is_relative_to(temp_root):
+        raise HTTPException(status_code=400, detail="Token de arquivo inválido.")
     if not temp_file.exists():
         raise HTTPException(status_code=404, detail="Arquivo original temporário expirou ou não foi encontrado")
 
@@ -2136,11 +2294,15 @@ def _persist_imported_docx(
         owner_user_id=user.id,
         status="draft",
     )
+    _attach_tags_to_document(db, doc, tags)
     db.add(doc)
     db.flush()
 
+    originals_root = STORAGE_ORIGINALS_DIR.resolve()
     final_filename = f"{doc.id}_{file_token}.docx"
-    final_path = STORAGE_ORIGINALS_DIR / final_filename
+    final_path = (STORAGE_ORIGINALS_DIR / final_filename).resolve()
+    if not final_path.is_relative_to(originals_root):
+        raise HTTPException(status_code=400, detail="Caminho de destino inválido.")
     shutil.move(str(temp_file), str(final_path))
 
     v1 = DocumentVersion(
@@ -2173,12 +2335,17 @@ def _persist_imported_docx(
         if img_id in seen_img_ids:
             continue
         seen_img_ids.add(img_id)
-        if db.query(Media).filter_by(id=img_id).first():
-            continue
         for img_file in STORAGE_MEDIA_DIR.glob(f"{img_id}.*"):
             if not img_file.is_file():
                 continue
+            existing_media = db.query(Media).filter(
+                or_(Media.id == img_id, Media.storage_key == img_file.name)
+            ).first()
+            if existing_media:
+                break
             img_bytes = img_file.read_bytes()
+            img_ext = img_file.suffix.lower()
+            img_mime = EXTENSION_MIME_MAP.get(img_ext) or mimetypes.guess_type(img_file.name)[0] or "image/png"
             db.add(
                 Media(
                     id=img_id,
@@ -2187,7 +2354,7 @@ def _persist_imported_docx(
                     uploaded_by=user.id,
                     original_filename=img_file.name,
                     storage_key=img_file.name,
-                    mime_type=mimetypes.guess_type(img_file.name)[0] or "image/png",
+                    mime_type=img_mime,
                     size_bytes=len(img_bytes),
                     sha256=calculate_sha256(img_bytes),
                 )
@@ -2272,6 +2439,8 @@ def docx_confirm(
     dept = db.query(Department).filter_by(id=req.department_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento de destino não encontrado")
+    if not dept.is_active:
+        raise HTTPException(status_code=400, detail="Departamento de destino está inativo.")
 
     if not can_user_import_documents(user, db, department_id=dept.id):
         raise HTTPException(
@@ -2279,22 +2448,36 @@ def docx_confirm(
             detail="Você não possui permissão para importar documentos neste departamento.",
         )
 
-    existing = db.query(Document).filter_by(department_id=dept.id, slug=req.slug).first()
+    clean_slug = slugify(req.slug or "")
+    if not clean_slug:
+        raise HTTPException(status_code=400, detail="Slug do documento inválido.")
+
+    resolved_category_id = req.category_id.strip() if req.category_id and req.category_id.strip() else None
+    if resolved_category_id is not None:
+        cat = db.query(Category).filter_by(id=resolved_category_id).first()
+        if not cat or (cat.department_id is not None and cat.department_id != dept.id):
+            raise HTTPException(
+                status_code=400,
+                detail="Categoria inválida ou não pertence ao departamento selecionado.",
+            )
+
+    existing = db.query(Document).filter_by(department_id=dept.id, slug=clean_slug).first()
     if existing:
-        raise HTTPException(status_code=409, detail=f"Já existe um documento com o slug '{req.slug}' no departamento {dept.name}")
+        raise HTTPException(status_code=409, detail=f"Já existe um documento com o slug '{clean_slug}' no departamento {dept.name}")
 
     doc = _persist_imported_docx(
         db=db,
         user=user,
         dept=dept,
-        category_id=req.category_id,
+        category_id=resolved_category_id,
         file_token=req.file_token,
         title=req.title,
-        slug=req.slug,
+        slug=clean_slug,
         content_markdown=req.content_markdown,
         change_summary=req.change_summary,
-        original_filename=f"{req.slug}.docx",
+        original_filename=f"{clean_slug}.docx",
         action_name="DOCUMENT_IMPORT_DOCX",
+        tags=req.tags,
     )
 
     return {
@@ -2327,6 +2510,8 @@ def docx_batch_upload(
     dept = db.query(Department).filter_by(id=department_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Departamento de destino não encontrado")
+    if not dept.is_active:
+        raise HTTPException(status_code=400, detail="Departamento de destino está inativo.")
 
     if not can_user_import_documents(user, db, department_id=dept.id):
         raise HTTPException(
@@ -2343,8 +2528,13 @@ def docx_batch_upload(
                 detail="Categoria de destino não encontrada para este departamento",
             )
 
+    max_doc_bytes = settings.MAX_DOC_SIZE_MB * 1024 * 1024
     entries: List[tuple[str, bytes]] = []
+    results = []
+    imported_count = 0
+    failed_count = 0
     total_extracted_bytes = 0
+    total_candidate_count = 0
 
     for upload in files:
         if not upload or not upload.filename:
@@ -2356,6 +2546,12 @@ def docx_batch_upload(
         if lower_name.endswith(".docx"):
             if raw_name.startswith("~$") or raw_name.startswith("."):
                 continue
+            total_candidate_count += 1
+            if total_candidate_count > MAX_BATCH_DOCX_FILES:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"O lote excede o limite de {MAX_BATCH_DOCX_FILES} arquivos .docx por envio.",
+                )
             total_extracted_bytes += len(raw_bytes)
             if total_extracted_bytes > MAX_BATCH_TOTAL_BYTES:
                 raise HTTPException(status_code=413, detail="O lote excede o limite total de 150 MB.")
@@ -2376,46 +2572,64 @@ def docx_batch_upload(
                         or not base_name.lower().endswith(".docx")
                     ):
                         continue
-                    if len(entries) >= MAX_BATCH_DOCX_FILES:
+                    if total_candidate_count >= MAX_BATCH_DOCX_FILES:
                         raise HTTPException(
                             status_code=400,
                             detail=f"O lote excede o limite de {MAX_BATCH_DOCX_FILES} arquivos .docx por envio.",
                         )
-                    if info.file_size > settings.MAX_DOC_SIZE_MB * 1024 * 1024:
-                        entries.append((base_name, zf.read(info.filename)))
+                    total_candidate_count += 1
+                    if info.file_size > max_doc_bytes:
+                        failed_count += 1
+                        results.append({
+                            "filename": base_name,
+                            "status": "error",
+                            "error": f"O arquivo excede o limite máximo permitido de {settings.MAX_DOC_SIZE_MB}MB.",
+                        })
                         continue
-                    total_extracted_bytes += info.file_size
+                    with zf.open(info) as mf:
+                        raw = mf.read(max_doc_bytes + 1)
+                    if len(raw) > max_doc_bytes:
+                        failed_count += 1
+                        results.append({
+                            "filename": base_name,
+                            "status": "error",
+                            "error": f"O arquivo excede o limite máximo permitido de {settings.MAX_DOC_SIZE_MB}MB.",
+                        })
+                        continue
+                    total_extracted_bytes += len(raw)
                     if total_extracted_bytes > MAX_BATCH_TOTAL_BYTES:
                         raise HTTPException(status_code=413, detail="O conteúdo extraído do ZIP excede o limite de 150 MB.")
-                    entries.append((base_name, zf.read(info.filename)))
+                    entries.append((base_name, raw))
         else:
             raise HTTPException(
                 status_code=400,
                 detail=f"Formato não suportado em '{raw_name}'. Envie arquivos .docx ou pacotes .zip.",
             )
 
-    if len(entries) > MAX_BATCH_DOCX_FILES:
+    if total_candidate_count > MAX_BATCH_DOCX_FILES:
         raise HTTPException(
             status_code=400,
             detail=f"O lote excede o limite de {MAX_BATCH_DOCX_FILES} arquivos .docx por envio.",
         )
 
-    if not entries:
+    if not entries and not results:
         raise HTTPException(
             status_code=400,
             detail="Nenhum arquivo .docx válido foi encontrado nos arquivos enviados.",
         )
 
-    results = []
-    imported_count = 0
-    failed_count = 0
-
     for filename, contents in entries:
         file_token: Optional[str] = None
+        extracted_image_files: List[str] = []
         try:
             _validate_docx_bytes(contents)
             extracted = extract_docx_content(contents, filename)
             file_token = extracted["file_token"]
+            extracted_image_files = [
+                img["filename"]
+                for img in extracted.get("extracted_images", [])
+                if isinstance(img, dict) and img.get("filename")
+            ]
             unique_slug = _resolve_unique_slug(db, dept.id, extracted["suggested_slug"])
             doc = _persist_imported_docx(
                 db=db,
@@ -2446,6 +2660,10 @@ def docx_batch_upload(
                 orphan = STORAGE_TEMP_DIR / f"{file_token}.docx"
                 if orphan.exists():
                     orphan.unlink(missing_ok=True)
+            for img_filename in extracted_image_files:
+                img_orphan = STORAGE_MEDIA_DIR / Path(img_filename).name
+                if img_orphan.exists():
+                    img_orphan.unlink(missing_ok=True)
             failed_count += 1
             results.append({
                 "filename": filename,
@@ -2458,6 +2676,10 @@ def docx_batch_upload(
                 orphan = STORAGE_TEMP_DIR / f"{file_token}.docx"
                 if orphan.exists():
                     orphan.unlink(missing_ok=True)
+            for img_filename in extracted_image_files:
+                img_orphan = STORAGE_MEDIA_DIR / Path(img_filename).name
+                if img_orphan.exists():
+                    img_orphan.unlink(missing_ok=True)
             failed_count += 1
             results.append({
                 "filename": filename,
@@ -2472,9 +2694,6 @@ def docx_batch_upload(
         "failed_count": failed_count,
         "items": results,
     }
-
-ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-ALLOWED_ATTACHMENT_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt"}
 
 
 @api_router.post("/documents/{doc_id}/media")
@@ -2514,6 +2733,16 @@ def upload_document_media(
             detail=f"Arquivo excede o limite máximo de {max_mb} MB.",
         )
 
+    if is_image:
+        try:
+            with Image.open(io.BytesIO(contents)) as img:
+                img.verify()
+        except Exception:
+            raise HTTPException(
+                status_code=400,
+                detail="Arquivo de imagem inválido ou corrompido.",
+            )
+
     media_token = uuid.uuid4().hex
     storage_key = f"{media_token}{ext}"
     STORAGE_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
@@ -2521,11 +2750,10 @@ def upload_document_media(
     target_path.write_bytes(contents)
 
     sha256_hex = calculate_sha256(contents)
-    mime_type = file.content_type or (
-        f"image/{ext.lstrip('.')}" if is_image else "application/octet-stream"
-    )
+    mime_type = EXTENSION_MIME_MAP[ext]
 
     media_entry = Media(
+        id=media_token,
         document_id=doc.id,
         uploaded_by=user.id,
         original_filename=original_name,
@@ -2567,32 +2795,70 @@ def serve_media(
         raise HTTPException(status_code=401, detail="Sessão não autenticada.")
 
     safe_media_id = Path(media_id).name
-    if not safe_media_id or not re.fullmatch(r"[A-Za-z0-9._-]+", safe_media_id):
+    if (
+        not safe_media_id
+        or safe_media_id in (".", "..")
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", safe_media_id)
+    ):
         raise HTTPException(status_code=400, detail="Identificador de mídia inválido.")
+
+    all_exts = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_ATTACHMENT_EXTENSIONS
+    candidate_storage_keys = [f"{safe_media_id}{ext}" for ext in all_exts]
 
     media_record = (
         db.query(Media)
-        .filter(or_(Media.id == safe_media_id, Media.storage_key.like(f"{safe_media_id}%")))
+        .filter(
+            or_(
+                Media.id == safe_media_id,
+                Media.storage_key == safe_media_id,
+                Media.storage_key.in_(candidate_storage_keys),
+            )
+        )
         .first()
     )
+
+    media_root = STORAGE_MEDIA_DIR.resolve()
+
     if media_record:
         doc = db.query(Document).filter_by(id=media_record.document_id).first()
         if not doc or not check_document_access(user, doc, "view", db):
             raise HTTPException(status_code=403, detail="Sem permissão para acessar esta mídia.")
 
-    for f in STORAGE_MEDIA_DIR.glob(f"{safe_media_id}*"):
-        if media_record and not media_record.mime_type.startswith("image/"):
+        file_path = (STORAGE_MEDIA_DIR / media_record.storage_key).resolve()
+        if not file_path.is_relative_to(media_root) or not file_path.is_file():
+            raise HTTPException(status_code=404, detail="Mídia não encontrada")
+
+        ext = file_path.suffix.lower()
+        safe_mime = EXTENSION_MIME_MAP.get(ext, "application/octet-stream")
+        if not safe_mime.startswith("image/"):
             return FileResponse(
-                path=str(f),
-                media_type=media_record.mime_type,
+                path=str(file_path),
+                media_type=safe_mime,
                 filename=media_record.original_filename,
             )
-        return FileResponse(path=str(f), media_type=media_record.mime_type if media_record else None)
+        return FileResponse(path=str(file_path), media_type=safe_mime)
+
+    # Preview temporário de imagem extraída de DOCX antes da confirmação
+    try:
+        uuid.UUID(safe_media_id)
+        is_valid_uuid = True
+    except (ValueError, TypeError):
+        is_valid_uuid = False
+
+    if is_valid_uuid and can_user_import_documents(user, db):
+        for ext in sorted(ALLOWED_IMAGE_EXTENSIONS):
+            candidate_path = (STORAGE_MEDIA_DIR / f"{safe_media_id}{ext}").resolve()
+            if candidate_path.is_relative_to(media_root) and candidate_path.is_file():
+                return FileResponse(path=str(candidate_path), media_type=EXTENSION_MIME_MAP[ext])
+
     raise HTTPException(status_code=404, detail="Mídia não encontrada")
 
 # Rota retrocompatível para testes prévios
 @api_router.post("/imports/docx-preview")
-def docx_preview(req: DocxImportRequest):
+def docx_preview(
+    req: DocxImportRequest,
+    user: User = Depends(get_current_user),
+):
     return {
         "markdown": f"# {req.filename.replace('.docx', '').title()}\n\n{req.content_sample}",
         "warnings": ["Importação simulada"],

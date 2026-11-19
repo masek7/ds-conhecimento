@@ -15,12 +15,13 @@ services:
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-production}
       - PORT=8000
-      - DATABASE_URL=sqlite:////app/data/manuais.db
-      - STORAGE_PATH=/app/data/storage
+      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/data/manuais.db}
+      - STORAGE_PATH=${STORAGE_PATH:-/app/data/storage}
       - SECRET_KEY=${SECRET_KEY:?Defina SECRET_KEY segura no ambiente ou arquivo .env}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
       - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-480}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
     volumes:
       - ds_conhecimento_data:/app/data
     healthcheck:

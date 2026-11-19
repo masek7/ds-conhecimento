@@ -50,6 +50,8 @@ export function TopBar() {
   const isDocumentRoute = location.pathname.startsWith('/documents/');
   const isEditingRoute = isDocumentRoute && location.pathname.endsWith('/edit');
   const isReaderRoute = isDocumentRoute && !isEditingRoute;
+  const isCatalogRoute =
+    location.pathname === '/' || location.pathname.startsWith('/departments/');
 
   const currentDeptSlug = activeDocument?.department.slug ?? params.deptSlug;
   const currentDocSlug = activeDocument?.slug ?? params.docSlug ?? params.docId ?? 'POP-ERP-001';
@@ -79,7 +81,7 @@ export function TopBar() {
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = window.document.createElement('a');
       a.href = downloadUrl;
-      const ver = activeDocument.current_version.version_number;
+      const ver = activeDocument.current_version?.version_number ?? 1;
       a.download = `${activeDocument.slug}-v${ver}.pdf`;
       window.document.body.appendChild(a);
       a.click();
@@ -212,39 +214,41 @@ export function TopBar() {
           </>
         ) : (
           <>
-            {/* Alternador de Visão do Catálogo: Slite (padrão) e Linear */}
-            <div
-              role="group"
-              aria-label="Alternar visualização do catálogo"
-              className="flex items-center gap-0.5 rounded-[5px] border border-border-default bg-surface-secondary p-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => setCatalogLayout('slite')}
-                aria-pressed={catalogLayout === 'slite'}
-                className={cn(
-                  'rounded-[4px] px-2.5 py-0.5 text-xs transition-all',
-                  catalogLayout === 'slite'
-                    ? 'bg-surface font-semibold text-ink shadow-xs'
-                    : 'font-medium text-ink-secondary hover:text-ink'
-                )}
+            {/* Alternador de Visão do Catálogo: estritamente nas rotas de catálogo */}
+            {isCatalogRoute ? (
+              <div
+                role="group"
+                aria-label="Alternar visualização do catálogo"
+                className="flex items-center gap-0.5 rounded-[5px] border border-border-default bg-surface-secondary p-0.5"
               >
-                Slite
-              </button>
-              <button
-                type="button"
-                onClick={() => setCatalogLayout('linear')}
-                aria-pressed={catalogLayout === 'linear'}
-                className={cn(
-                  'rounded-[4px] px-2.5 py-0.5 text-xs transition-all',
-                  catalogLayout === 'linear'
-                    ? 'bg-surface font-semibold text-ink shadow-xs'
-                    : 'font-medium text-ink-secondary hover:text-ink'
-                )}
-              >
-                Linear
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setCatalogLayout('slite')}
+                  aria-pressed={catalogLayout === 'slite'}
+                  className={cn(
+                    'rounded-[4px] px-2.5 py-0.5 text-xs transition-all',
+                    catalogLayout === 'slite'
+                      ? 'bg-surface font-semibold text-ink shadow-xs'
+                      : 'font-medium text-ink-secondary hover:text-ink'
+                  )}
+                >
+                  Slite
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCatalogLayout('linear')}
+                  aria-pressed={catalogLayout === 'linear'}
+                  className={cn(
+                    'rounded-[4px] px-2.5 py-0.5 text-xs transition-all',
+                    catalogLayout === 'linear'
+                      ? 'bg-surface font-semibold text-ink shadow-xs'
+                      : 'font-medium text-ink-secondary hover:text-ink'
+                  )}
+                >
+                  Linear
+                </button>
+              </div>
+            ) : null}
 
             {canCreateDocument ? (
               <>

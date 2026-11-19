@@ -154,7 +154,7 @@ def serve_spa_or_static(full_path: str):
     if FRONTEND_DIST_DIR.exists():
         if normalized:
             candidate = (FRONTEND_DIST_DIR / normalized).resolve()
-            if candidate.is_file() and str(candidate).startswith(str(FRONTEND_DIST_DIR.resolve())):
+            if candidate.is_file() and candidate.is_relative_to(FRONTEND_DIST_DIR.resolve()):
                 return FileResponse(candidate)
             if normalized.startswith("assets/"):
                 return JSONResponse(status_code=404, content={"detail": "Asset não encontrado."})

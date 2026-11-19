@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useOptionalAuth } from '@/features/auth/context/auth-context';
 import type { DocumentDetails, CommentAnchorData } from '@/features/documents/api/documents-api';
 
 export type CatalogLayoutMode = 'slite' | 'linear';
@@ -83,6 +84,7 @@ function readInitialCatalogLayout(): CatalogLayoutMode {
 }
 
 export function ShellProvider({ children }: { children: React.ReactNode }) {
+  const auth = useOptionalAuth();
   const [isSidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   const [isMobileDrawerOpen, setMobileDrawerOpen] = React.useState(false);
   const [catalogLayout, setCatalogLayoutState] = React.useState<CatalogLayoutMode>(
@@ -152,17 +154,27 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
   const openPublishDialog = React.useCallback(() => setPublishDialogOpen(true), []);
   const closePublishDialog = React.useCallback(() => setPublishDialogOpen(false), []);
 
-  // Atalho global de teclado: Ctrl+K ou Cmd+K abre a busca Spotlight
+  // Fecha Spotlight se a sessão for encerrada/expirada
+  React.useEffect(() => {
+    if (auth?.status === 'unauthenticated') {
+      setSpotlightOpen(false);
+    }
+  }, [auth?.status]);
+
+  // Atalho global de teclado: Ctrl+K ou Cmd+K abre a busca Spotlight apenas quando autenticado
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if (auth?.status === 'unauthenticated' || window.location.pathname === '/login') {
+          return;
+        }
         event.preventDefault();
         setSpotlightOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [auth?.status]);
 
   const value = React.useMemo<ShellContextValue>(
     () => ({

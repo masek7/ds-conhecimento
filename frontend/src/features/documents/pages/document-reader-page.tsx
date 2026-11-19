@@ -68,6 +68,7 @@ export function DocumentReaderPage() {
     top: number;
     left: number;
   } | null>(null);
+  const selectionPopoverRef = React.useRef<HTMLButtonElement | null>(null);
 
   // Suporte a rota composta (/documents/:deptSlug/:docSlug) ou simples (/documents/:docId)
   const deptSlug = params.deptSlug;
@@ -137,7 +138,7 @@ export function DocumentReaderPage() {
       setCustomBreadcrumbs([
         { label: 'Acervo Corporativo', href: '/' },
         { label: document.department.name, href: `/departments/${document.department.slug}` },
-        ...(document.category
+        ...(document.category?.id && document.category.slug
           ? [
               {
                 label: document.category.name,
@@ -151,8 +152,49 @@ export function DocumentReaderPage() {
     return () => {
       setActiveDocument(null);
       setCustomBreadcrumbs(null);
+      setHistoricalSnapshotVersion(null);
+      setPendingCommentAnchor(null);
+      setSelectionPopover(null);
     };
-  }, [document, setActiveDocument, setCustomBreadcrumbs]);
+  }, [
+    document,
+    setActiveDocument,
+    setCustomBreadcrumbs,
+    setHistoricalSnapshotVersion,
+    setPendingCommentAnchor,
+  ]);
+
+  // Limpa modo de visualização histórica quando um rascunho específico é aberto
+  React.useEffect(() => {
+    if (draftId) {
+      setHistoricalSnapshotVersion(null);
+    }
+  }, [draftId, setHistoricalSnapshotVersion]);
+
+  // Dispensa o popover flutuante de comentário ao rolar ou clicar fora
+  React.useEffect(() => {
+    if (!selectionPopover) return;
+    const scrollContainer = window.document.getElementById('main-content-scroll');
+    const handleDismiss = () => setSelectionPopover(null);
+    const handleMouseDown = (event: MouseEvent) => {
+      if (
+        selectionPopoverRef.current &&
+        selectionPopoverRef.current.contains(event.target as Node)
+      ) {
+        return;
+      }
+      setSelectionPopover(null);
+    };
+
+    scrollContainer?.addEventListener('scroll', handleDismiss, { passive: true });
+    window.addEventListener('scroll', handleDismiss, { passive: true });
+    window.document.addEventListener('mousedown', handleMouseDown);
+    return () => {
+      scrollContainer?.removeEventListener('scroll', handleDismiss);
+      window.removeEventListener('scroll', handleDismiss);
+      window.document.removeEventListener('mousedown', handleMouseDown);
+    };
+  }, [selectionPopover]);
 
   // Presença ativa de leitura: impede exclusão enquanto o manual estiver aberto
   React.useEffect(() => {
@@ -466,7 +508,7 @@ export function DocumentReaderPage() {
         }
       >
         {/* Coluna Principal: Artigo Documental Normativo */}
-        <main className="min-w-0 w-full">
+        <div className="min-w-0 w-full">
           <div className="rounded-2xl border border-border-default bg-surface p-6 shadow-xs sm:p-8">
             {/* 3.2 Cabeçalho do Documento — Hierarquia Rigorosa com Espaçamentos Refinados */}
             <header data-testid="document-header" className="border-b border-border-subtle pb-5">
@@ -596,10 +638,11 @@ export function DocumentReaderPage() {
                   return;
                 }
                 const rect = range.getBoundingClientRect();
+                const maxLeft = Math.max(16, window.innerWidth - 170);
                 setSelectionPopover({
                   quote: text.slice(0, 280),
                   top: Math.max(12, rect.top - 42),
-                  left: Math.max(16, rect.left + rect.width / 2 - 75),
+                  left: Math.min(Math.max(16, rect.left + rect.width / 2 - 75), maxLeft),
                 });
               }}
               className="ds-prose markdown-body mt-6"
@@ -608,6 +651,7 @@ export function DocumentReaderPage() {
 
             {selectionPopover ? (
               <button
+                ref={selectionPopoverRef}
                 type="button"
                 onClick={() => {
                   setPendingCommentAnchor({
@@ -622,12 +666,12 @@ export function DocumentReaderPage() {
                 style={{ top: selectionPopover.top, left: selectionPopover.left }}
                 className="fixed z-40 inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-ink shadow-lg transition-transform hover:scale-[1.02] hover:bg-surface-secondary"
               >
-                <MessageSquarePlus className="h-3.5 w-3.5 text-brand-primary" />
+                <MessageSquarePlus className="h-3.5 w-3.5 text-brand" />
                 <span>Comentar trecho</span>
               </button>
             ) : null}
           </div>
-        </main>
+        </div>
 
         {/* 3.4 Coluna Direita: Sumário Lateral Exclusivo (Apenas quando houver subseções) */}
         {hasHeadings ? (

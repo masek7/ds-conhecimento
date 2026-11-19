@@ -64,16 +64,37 @@ export function deriveBreadcrumbsFromRoute(
   }
 
   if (pathname.startsWith('/documents/')) {
-    const docId = params.docId ?? 'Documento';
+    const deptSlug = params.deptSlug;
+    const docSlug = params.docSlug;
+    const docId = params.docId;
     const isEditing = pathname.endsWith('/edit');
+
+    if (deptSlug && docSlug) {
+      items.push({
+        label: formatSlugLabel(deptSlug, DEPARTMENT_LABELS),
+        href: `/departments/${deptSlug}`,
+      });
+      if (isEditing) {
+        items.push({
+          label: docSlug,
+          href: `/documents/${deptSlug}/${docSlug}`,
+        });
+        items.push({ label: 'Editando Procedimento' });
+      } else {
+        items.push({ label: docSlug });
+      }
+      return items;
+    }
+
+    const fallbackId = docId ?? 'Documento';
     if (isEditing) {
       items.push({
-        label: `Manual ${docId}`,
-        href: `/documents/${docId}`,
+        label: `Manual ${fallbackId}`,
+        href: docId ? `/documents/${docId}` : undefined,
       });
       items.push({ label: 'Editando Procedimento' });
     } else {
-      items.push({ label: `Manual ${docId}` });
+      items.push({ label: `Manual ${fallbackId}` });
     }
     return items;
   }

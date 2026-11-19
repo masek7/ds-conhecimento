@@ -28,11 +28,17 @@ class TestHealthAndDockerConfig(unittest.TestCase):
         self.assertTrue(compose_file.exists(), f"docker-compose.yml não encontrado em {compose_file}")
         self.assertTrue(dockerignore.exists(), f".dockerignore não encontrado em {dockerignore}")
 
-        # Validações estruturais do Dockerfile
+        # Validações estruturais do Dockerfile e entrypoint
         df_content = dockerfile.read_text(encoding="utf-8")
         self.assertIn("EXPOSE 8000", df_content)
-        self.assertIn("uvicorn", df_content)
+        self.assertIn("docker-entrypoint.sh", df_content)
         self.assertIn("HEALTHCHECK", df_content)
+
+        entrypoint = root_dir / "backend" / "docker-entrypoint.sh"
+        self.assertTrue(entrypoint.exists(), f"docker-entrypoint.sh não encontrado em {entrypoint}")
+        ep_content = entrypoint.read_text(encoding="utf-8")
+        self.assertIn("alembic upgrade head", ep_content)
+        self.assertIn("uvicorn", ep_content)
 
         # Validações do Compose
         compose_content = compose_file.read_text(encoding="utf-8")

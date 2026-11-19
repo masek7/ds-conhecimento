@@ -119,10 +119,42 @@ def get_all_users_for_admin(db: Session) -> List[Dict[str, Any]]:
     return [format_user_detail(u, db) for u in users]
 
 
+def _count_other_active_admins(exclude_user_id: str, db: Session) -> int:
+    admin_role = db.query(Role).filter(func.lower(Role.name) == "administrador").first()
+    if not admin_role:
+        return 0
+    return (
+        db.query(User.id)
+        .join(UserRoleAssignment, UserRoleAssignment.user_id == User.id)
+        .filter(
+            User.id != exclude_user_id,
+            User.is_active == True,  # noqa: E712
+            UserRoleAssignment.role_id == admin_role.id,
+            UserRoleAssignment.department_id.is_(None),
+        )
+        .distinct()
+        .count()
+    )
+
+
+def _sanitize_csv_cell(value: Any) -> str:
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
 def create_user_by_admin(req: AdminCreateUserRequest, current_user: User, db: Session) -> Dict[str, Any]:
     username_clean = req.username.strip().lower()
     if not username_clean:
         raise HTTPException(status_code=400, detail="Nome de usuário obrigatório.")
+
+    display_name_clean = req.display_name.strip()
+    if not display_name_clean:
+        raise HTTPException(status_code=400, detail="Nome de exibição obrigatório.")
+
+    if not req.password or not req.password.strip():
+        raise HTTPException(status_code=400, detail="Senha obrigatória.")
 
     # Verifica duplicidade
     existing = db.query(User).filter(User.username == username_clean).first()
@@ -133,17 +165,6 @@ def create_user_by_admin(req: AdminCreateUserRequest, current_user: User, db: Se
         existing_email = db.query(User).filter(User.email == req.email.strip().lower()).first()
         if existing_email:
             raise HTTPException(status_code=400, detail=f"O e-mail '{req.email.strip()}' já está em uso.")
-
-    pwd_hash = hash_password(req.password)
-    user = User(
-        username=username_clean,
-        display_name=req.display_name.strip(),
-        email=req.email.strip().lower() if req.email else None,
-        password_hash=pwd_hash,
-        is_active=req.is_active
-    )
-    db.add(user)
-    db.flush()
 
     # Normalização de campos alternativos
     effective_global_role = req.global_role
@@ -160,29 +181,63 @@ def create_user_by_admin(req: AdminCreateUserRequest, current_user: User, db: Se
     if req.department_role_name and effective_departments and not effective_dept_roles:
         effective_dept_roles = {d_k: req.department_role_name for d_k in effective_departments}
 
-    # Atribuição de Departamentos
+    # Validação antecipada de papéis para rejeitar papéis desconhecidos com HTTP 400
+    resolved_global_role = None
+    if effective_global_role and effective_global_role.strip():
+        resolved_global_role = db.query(Role).filter(
+            func.lower(Role.name) == func.lower(effective_global_role.strip())
+        ).first()
+        if not resolved_global_role:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Papel global desconhecido: '{effective_global_role}'.",
+            )
+
+    resolved_dept_roles = []
+    seen_dept_role_pairs = set()
+    if effective_dept_roles:
+        for dept_key, role_name in effective_dept_roles.items():
+            r = db.query(Role).filter(func.lower(Role.name) == func.lower(role_name.strip())).first()
+            if not r:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Papel departamental desconhecido: '{role_name}'.",
+                )
+            d = db.query(Department).filter(
+                (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
+            ).first()
+            if d and (d.id, r.id) not in seen_dept_role_pairs:
+                seen_dept_role_pairs.add((d.id, r.id))
+                resolved_dept_roles.append((d.id, r.id))
+
+    pwd_hash = hash_password(req.password)
+    user = User(
+        username=username_clean,
+        display_name=display_name_clean,
+        email=req.email.strip().lower() if req.email else None,
+        password_hash=pwd_hash,
+        is_active=req.is_active
+    )
+    db.add(user)
+    db.flush()
+
+    # Atribuição de Departamentos (com deduplicação por department_id)
+    added_dept_ids = set()
     for dept_id_or_slug in effective_departments:
         d = db.query(Department).filter(
             (Department.slug == dept_id_or_slug) | (Department.id == dept_id_or_slug) | (Department.name == dept_id_or_slug)
         ).first()
-        if d:
+        if d and d.id not in added_dept_ids:
+            added_dept_ids.add(d.id)
             db.add(DepartmentMembership(user_id=user.id, department_id=d.id))
 
     # Atribuição de Papel Global
-    if effective_global_role:
-        role = db.query(Role).filter(func.lower(Role.name) == func.lower(effective_global_role)).first()
-        if role:
-            db.add(UserRoleAssignment(user_id=user.id, role_id=role.id, department_id=None))
+    if resolved_global_role:
+        db.add(UserRoleAssignment(user_id=user.id, role_id=resolved_global_role.id, department_id=None))
 
     # Atribuição de Papéis Departamentais
-    if effective_dept_roles:
-        for dept_key, role_name in effective_dept_roles.items():
-            d = db.query(Department).filter(
-                (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
-            ).first()
-            r = db.query(Role).filter(func.lower(Role.name) == func.lower(role_name)).first()
-            if d and r:
-                db.add(UserRoleAssignment(user_id=user.id, role_id=r.id, department_id=d.id))
+    for d_id, r_id in resolved_dept_roles:
+        db.add(UserRoleAssignment(user_id=user.id, role_id=r_id, department_id=d_id))
 
     # Trilha de Auditoria
     audit = AuditLog(
@@ -208,10 +263,87 @@ def update_user_by_admin(user_id: str, req: AdminUpdateUserRequest, current_user
     if not user:
         raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
 
+    if user.id == current_user.id and req.is_active is False:
+        raise HTTPException(
+            status_code=400,
+            detail="Você não pode desativar o seu próprio perfil de administrador.",
+        )
+
+    was_admin = get_user_effective_permissions(user, db)["is_admin"]
+    if was_admin and req.is_active is False and _count_other_active_admins(user.id, db) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Não é possível desativar o último administrador ativo do sistema.",
+        )
+
+    effective_depts = req.departments
+    if effective_depts is None and req.department_ids is not None:
+        effective_depts = req.department_ids
+
+    effective_global_role = req.global_role
+    if req.is_admin is True:
+        effective_global_role = "Administrador"
+    elif req.is_admin is False and effective_global_role is None and not req.role_name:
+        effective_global_role = "Leitor"
+    elif req.role_name and not effective_global_role:
+        effective_global_role = req.role_name
+
+    effective_dept_roles = req.department_roles
+    if req.department_role_name and effective_depts and effective_dept_roles is None:
+        effective_dept_roles = {d_k: req.department_role_name for d_k in effective_depts}
+
+    # Proteção contra remoção de Administrador de si mesmo ou do último administrador ativo
+    if effective_global_role is not None:
+        removing_admin = was_admin and effective_global_role.strip().lower() != "administrador"
+        if removing_admin:
+            if user.id == current_user.id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Você não pode remover o papel de Administrador do seu próprio perfil.",
+                )
+            if _count_other_active_admins(user.id, db) == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não é possível remover o papel de Administrador do último administrador ativo do sistema.",
+                )
+
+    # Validação antecipada dos papéis informados
+    resolved_global_role = None
+    if effective_global_role is not None and effective_global_role.strip():
+        resolved_global_role = db.query(Role).filter(
+            func.lower(Role.name) == func.lower(effective_global_role.strip())
+        ).first()
+        if not resolved_global_role:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Papel global desconhecido: '{effective_global_role}'.",
+            )
+
+    resolved_dept_roles = []
+    if effective_dept_roles is not None:
+        seen_dept_role_pairs = set()
+        for dept_key, role_name in effective_dept_roles.items():
+            r = db.query(Role).filter(func.lower(Role.name) == func.lower(role_name.strip())).first()
+            if not r:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Papel departamental desconhecido: '{role_name}'.",
+                )
+            d = db.query(Department).filter(
+                (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
+            ).first()
+            if d and (d.id, r.id) not in seen_dept_role_pairs:
+                seen_dept_role_pairs.add((d.id, r.id))
+                resolved_dept_roles.append((d.id, r.id))
+
     changes = {}
-    if req.display_name is not None and req.display_name.strip() != user.display_name:
-        changes["display_name"] = {"old": user.display_name, "new": req.display_name.strip()}
-        user.display_name = req.display_name.strip()
+    if req.display_name is not None:
+        cleaned_display_name = req.display_name.strip()
+        if not cleaned_display_name:
+            raise HTTPException(status_code=400, detail="Nome de exibição não pode ser vazio.")
+        if cleaned_display_name != user.display_name:
+            changes["display_name"] = {"old": user.display_name, "new": cleaned_display_name}
+            user.display_name = cleaned_display_name
 
     if req.email is not None:
         new_email = req.email.strip().lower() if req.email else None
@@ -231,48 +363,36 @@ def update_user_by_admin(user_id: str, req: AdminUpdateUserRequest, current_user
         changes["is_active"] = {"old": user.is_active, "new": req.is_active}
         user.is_active = req.is_active
 
-    # Atualização de Departamentos e Papéis
-    effective_depts = req.departments
-    if effective_depts is None and req.department_ids is not None:
-        effective_depts = req.department_ids
-
+    # Atualização de Departamentos (com deduplicação por department_id)
     if effective_depts is not None:
         db.query(DepartmentMembership).filter_by(user_id=user.id).delete()
+        added_dept_ids = set()
         for dept_key in effective_depts:
             d = db.query(Department).filter(
                 (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
             ).first()
-            if d:
+            if d and d.id not in added_dept_ids:
+                added_dept_ids.add(d.id)
                 db.add(DepartmentMembership(user_id=user.id, department_id=d.id))
         changes["departments"] = effective_depts
 
-    effective_global_role = req.global_role
-    if req.is_admin is True:
-        effective_global_role = "Administrador"
-    elif req.role_name and not effective_global_role:
-        effective_global_role = req.role_name
+    # Atualização independente de papéis globais vs departamentais
+    if effective_global_role is not None:
+        db.query(UserRoleAssignment).filter(
+            UserRoleAssignment.user_id == user.id,
+            UserRoleAssignment.department_id.is_(None),
+        ).delete(synchronize_session=False)
+        if resolved_global_role:
+            db.add(UserRoleAssignment(user_id=user.id, role_id=resolved_global_role.id, department_id=None))
+        changes["roles_updated"] = True
 
-    effective_dept_roles = req.department_roles
-    if req.department_role_name and effective_depts and effective_dept_roles is None:
-        effective_dept_roles = {d_k: req.department_role_name for d_k in effective_depts}
-
-    if effective_global_role is not None or effective_dept_roles is not None:
-        db.query(UserRoleAssignment).filter_by(user_id=user.id).delete()
-
-        if effective_global_role:
-            r = db.query(Role).filter(func.lower(Role.name) == func.lower(effective_global_role)).first()
-            if r:
-                db.add(UserRoleAssignment(user_id=user.id, role_id=r.id, department_id=None))
-
-        if effective_dept_roles:
-            for dept_key, role_name in effective_dept_roles.items():
-                d = db.query(Department).filter(
-                    (Department.slug == dept_key) | (Department.id == dept_key) | (Department.name == dept_key)
-                ).first()
-                r = db.query(Role).filter(func.lower(Role.name) == func.lower(role_name)).first()
-                if d and r:
-                    db.add(UserRoleAssignment(user_id=user.id, role_id=r.id, department_id=d.id))
-
+    if effective_dept_roles is not None:
+        db.query(UserRoleAssignment).filter(
+            UserRoleAssignment.user_id == user.id,
+            UserRoleAssignment.department_id.isnot(None),
+        ).delete(synchronize_session=False)
+        for d_id, r_id in resolved_dept_roles:
+            db.add(UserRoleAssignment(user_id=user.id, role_id=r_id, department_id=d_id))
         changes["roles_updated"] = True
 
     # Trilha de Auditoria
@@ -370,17 +490,16 @@ def generate_audit_csv_export(db: Session) -> Response:
     for l in logs:
         actor_user = actors.get(l.actor_user_id, "sistema")
         writer.writerow([
-            l.id,
-            l.created_at.isoformat() if l.created_at else "",
-            l.action,
-            actor_user,
-            l.target_type or "",
-            l.target_id or "",
-            str(l.details or "")
+            _sanitize_csv_cell(l.id),
+            _sanitize_csv_cell(l.created_at.isoformat() if l.created_at else ""),
+            _sanitize_csv_cell(l.action),
+            _sanitize_csv_cell(actor_user),
+            _sanitize_csv_cell(l.target_type or ""),
+            _sanitize_csv_cell(l.target_id or ""),
+            _sanitize_csv_cell(str(l.details or ""))
         ])
 
-    csv_content = "\ufeff" + output.getvalue()
-    csv_bytes = csv_content.encode("utf-8-sig")
+    csv_bytes = output.getvalue().encode("utf-8-sig")
 
     return Response(
         content=csv_bytes,
@@ -555,11 +674,28 @@ def update_category_by_admin(
             raise HTTPException(status_code=400, detail="Nome da categoria não pode ser vazio.")
         cat.name = cleaned
 
-    if req.department_id is not None:
+    if "department_id" in req.model_fields_set:
         new_dept_id = req.department_id or None
         if new_dept_id:
             if not db.query(Department).filter_by(id=new_dept_id).first():
                 raise HTTPException(status_code=404, detail="Departamento vinculado não encontrado.")
+            if new_dept_id != cat.department_id:
+                mismatched_docs = (
+                    db.query(Document)
+                    .filter(
+                        Document.category_id == cat.id,
+                        Document.department_id != new_dept_id,
+                    )
+                    .count()
+                )
+                if mismatched_docs > 0:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Não é possível alterar o departamento da categoria pois existem "
+                            f"{mismatched_docs} documento(s) vinculado(s) a outro departamento."
+                        ),
+                    )
         conflict = (
             db.query(Category)
             .filter(Category.department_id == new_dept_id, Category.slug == cat.slug, Category.id != cat.id)

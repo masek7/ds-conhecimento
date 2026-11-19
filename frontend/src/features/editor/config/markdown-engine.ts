@@ -54,12 +54,50 @@ export const CorporateImage = Image.extend({
     });
   },
   renderMarkdown: (node) => {
-    const src = node.attrs?.src ?? '';
-    const alt = node.attrs?.alt ?? '';
-    const title = node.attrs?.title ?? '';
+    const src = String(node.attrs?.src ?? '');
+    const alt = String(node.attrs?.alt ?? '').replace(/\]/g, '\\]');
+    const title = String(node.attrs?.title ?? '').replace(/"/g, '\\"');
     return title ? `![${alt}](${src} "${title}")` : `![${alt}](${src})`;
   },
 });
+
+const DEFAULT_EDITOR_PLACEHOLDER =
+  'Digite / em uma nova linha ou comece a redigir o procedimento operacional...';
+
+let defaultExtensionsSingleton: AnyExtension[] | null = null;
+let defaultSchemaSingleton: ReturnType<typeof getSchema> | null = null;
+let defaultMarkdownManagerSingleton: MarkdownManager | null = null;
+
+function getDefaultExtensions(): AnyExtension[] {
+  if (!defaultExtensionsSingleton) {
+    defaultExtensionsSingleton = createCorporateEditorExtensions();
+  }
+  return defaultExtensionsSingleton;
+}
+
+function getDefaultSchema() {
+  if (!defaultSchemaSingleton) {
+    defaultSchemaSingleton = getSchema(getDefaultExtensions());
+  }
+  return defaultSchemaSingleton;
+}
+
+function getDefaultMarkdownManager(): MarkdownManager {
+  if (!defaultMarkdownManagerSingleton) {
+    defaultMarkdownManagerSingleton = new MarkdownManager({
+      indentation: {
+        style: 'space',
+        size: 2,
+      },
+      markedOptions: {
+        gfm: true,
+        breaks: false,
+      },
+      extensions: getDefaultExtensions(),
+    });
+  }
+  return defaultMarkdownManagerSingleton;
+}
 
 /**
  * Monta a lista canônica de extensões do Tiptap 3 compartilhada entre Editor,
@@ -89,9 +127,7 @@ export function createCorporateEditorExtensions(placeholderText?: string): AnyEx
     }),
     CorporateImage,
     Placeholder.configure({
-      placeholder:
-        placeholderText ??
-        'Digite / em uma nova linha ou comece a redigir o procedimento operacional...',
+      placeholder: placeholderText ?? DEFAULT_EDITOR_PLACEHOLDER,
     }),
     Markdown.configure({
       indentation: {
@@ -107,22 +143,11 @@ export function createCorporateEditorExtensions(placeholderText?: string): AnyEx
 }
 
 /**
- * Instancia o MarkdownManager oficial do Tiptap 3 com as extensões corporativas
+ * Retorna a instância singleton do MarkdownManager oficial do Tiptap 3 com as extensões corporativas
  * e normalização compatível com o gerador PDF ReportLab (backend/app/modules/export/pdf_service.py).
  */
 export function createCorporateMarkdownManager(): MarkdownManager {
-  const extensions = createCorporateEditorExtensions();
-  return new MarkdownManager({
-    indentation: {
-      style: 'space',
-      size: 2,
-    },
-    markedOptions: {
-      gfm: true,
-      breaks: false,
-    },
-    extensions,
-  });
+  return getDefaultMarkdownManager();
 }
 
 /**
@@ -262,36 +287,164 @@ export function extractSemanticEntities(ast: JSONContent): SemanticEntities {
  * validando contra o Schema oficial.
  */
 export function parseMarkdownToAst(markdown: string): JSONContent {
-  const manager = createCorporateMarkdownManager();
+  const manager = getDefaultMarkdownManager();
   const normalizedInput = markdown.replace(/\r\n/g, '\n');
   const rawAst = manager.parse(normalizedInput);
 
-  const schema = getSchema(createCorporateEditorExtensions());
+  const schema = getDefaultSchema();
   const pmDoc: PMNode = PMNode.fromJSON(schema, rawAst);
   return pmDoc.toJSON() as JSONContent;
 }
 
 /**
+ * Aplica normalizações de prosa compatíveis com ReportLab exclusivamente em texto
+ * fora de blocos de código cercados e spans de código inline.
+ */
+function applyProseNormalizations(prose: string): string {
+  // 1. Garante que qualquer hardBreak em barra invertida residual seja convertido para dois espaços ('  \n')
+  let out = prose.replace(/\\\n/g, '  \n');
+
+  // 2. Garante fechamento de bloco após sintaxe de imagem ![alt](src) quando seguida imediatamente por outro bloco
+  out = out.replace(/(!\[(?:\\\]|[^\]])*\]\([^)]+\))(?!\n)(\S)/g, '$1\n\n$2');
+
+  // 3. Decodifica &amp; comercial em texto comum para manter compatibilidade com o parser ReportLab do backend
+  out = out.replace(/&amp;/g, '&');
+
+  return out;
+}
+
+/**
+ * Protege spans de código inline (`...`, ``...``) ao transformar trechos fora de blocos cercados.
+ */
+function transformNonFencedSegment(segment: string): string {
+  let result = '';
+  let proseStart = 0;
+  let i = 0;
+
+  while (i < segment.length) {
+    // Pula caracteres escapados (ex.: \` não inicia span de código inline)
+    if (segment[i] === '\\' && i + 1 < segment.length) {
+      i += 2;
+      continue;
+    }
+
+    if (segment[i] === '`') {
+      let openLen = 0;
+      while (i + openLen < segment.length && segment[i + openLen] === '`') {
+        openLen += 1;
+      }
+
+      // Procura fechamento com exatamente o mesmo número de crases (CommonMark)
+      let searchPos = i + openLen;
+      let closeStart = -1;
+      while (searchPos < segment.length) {
+        if (segment[searchPos] === '`') {
+          let runLen = 0;
+          while (searchPos + runLen < segment.length && segment[searchPos + runLen] === '`') {
+            runLen += 1;
+          }
+          if (runLen === openLen) {
+            closeStart = searchPos;
+            break;
+          }
+          searchPos += runLen;
+        } else {
+          searchPos += 1;
+        }
+      }
+
+      if (closeStart !== -1) {
+        if (i > proseStart) {
+          result += applyProseNormalizations(segment.slice(proseStart, i));
+        }
+        const spanEnd = closeStart + openLen;
+        result += segment.slice(i, spanEnd);
+        i = spanEnd;
+        proseStart = spanEnd;
+        continue;
+      }
+
+      i += openLen;
+      continue;
+    }
+
+    i += 1;
+  }
+
+  if (proseStart < segment.length) {
+    result += applyProseNormalizations(segment.slice(proseStart));
+  }
+
+  return result;
+}
+
+/**
+ * Separa blocos de código cercados (```...``` e ~~~...~~~) para que as transformações
+ * de normalização nunca corrompam código técnico, comandos shell ou entidades HTML literais.
+ */
+function normalizeMarkdownOutsideCode(markdown: string): string {
+  const lines = markdown.match(/[^\n]*\n|[^\n]+/g);
+  if (!lines) return '';
+
+  const output: string[] = [];
+  let proseBuffer = '';
+  let activeFence: { char: '`' | '~'; length: number } | null = null;
+
+  const flushProse = () => {
+    if (proseBuffer) {
+      output.push(transformNonFencedSegment(proseBuffer));
+      proseBuffer = '';
+    }
+  };
+
+  for (const line of lines) {
+    const lineContent = line.endsWith('\n') ? line.slice(0, -1) : line;
+
+    if (activeFence) {
+      output.push(line);
+      const closeMatch = lineContent.match(/^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})[ \t]*$/);
+      if (
+        closeMatch &&
+        closeMatch[1][0] === activeFence.char &&
+        closeMatch[1].length >= activeFence.length
+      ) {
+        activeFence = null;
+      }
+      continue;
+    }
+
+    const openMatch = lineContent.match(/^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})(.*)$/);
+    if (openMatch) {
+      const fenceToken = openMatch[1];
+      const fenceChar = fenceToken[0] as '`' | '~';
+      const infoString = openMatch[2] ?? '';
+      // Em CommonMark, info string de cerca com crase não pode conter crase (caso contrário é código inline)
+      if (fenceChar !== '`' || !infoString.includes('`')) {
+        flushProse();
+        activeFence = { char: fenceChar, length: fenceToken.length };
+        output.push(line);
+        continue;
+      }
+    }
+
+    proseBuffer += line;
+  }
+
+  flushProse();
+  return output.join('');
+}
+
+/**
  * Serializa a árvore JSON (AST) do Tiptap/ProseMirror de volta para Markdown GFM canônico,
- * garantindo:
+ * garantindo (apenas em prosa fora de código cercado ou inline):
  * 1. Quebras de linha HardBreak como dois espaços ('  \n') compatíveis com ReportLab
  * 2. Imagens em bloco separadas por quebra dupla ('\n\n') de blocos adjacentes
  * 3. Preservação de caracteres comerciais ('&') sem entidades HTML espúrias fora de tags
  */
 export function serializeAstToMarkdown(ast: JSONContent): string {
-  const manager = createCorporateMarkdownManager();
-  let serialized = manager.serialize(ast);
-
-  // 1. Garante que qualquer hardBreak em barra invertida residual seja convertido para dois espaços ('  \n')
-  serialized = serialized.replace(/\\\n/g, '  \n');
-
-  // 2. Garante fechamento de bloco após sintaxe de imagem ![alt](src) quando seguida imediatamente por outro bloco
-  serialized = serialized.replace(/(!\[[^\]]*\]\([^)]+\))(?!\n)(\S)/g, '$1\n\n$2');
-
-  // 3. Decodifica &amp; comercial em texto comum para manter compatibilidade com o parser ReportLab do backend
-  serialized = serialized.replace(/&amp;/g, '&');
-
-  return serialized.trim();
+  const manager = getDefaultMarkdownManager();
+  const serialized = manager.serialize(ast);
+  return normalizeMarkdownOutsideCode(serialized).trim();
 }
 
 /**
@@ -329,11 +482,10 @@ export function renderMarkdownToHtml(markdown: string): string {
   if (!markdown) return '';
   try {
     const ast = parseMarkdownToAst(markdown);
-    const extensions = createCorporateEditorExtensions();
-    return generateHTML(ast, extensions);
+    return generateHTML(ast, getDefaultExtensions());
   } catch (err) {
     console.error('Falha ao renderizar Markdown para HTML:', err);
-    return `<div class="p-4 text-xs font-mono bg-red-50 text-red-800">${escapeHtmlText(markdown)}</div>`;
+    return `<div class="p-4 text-xs font-mono bg-danger-bg text-danger">${escapeHtmlText(markdown)}</div>`;
   }
 }
 

@@ -30,14 +30,19 @@ export function NewDocumentDialog() {
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
-  // Inicializa o primeiro departamento disponível
+  // Valida e sincroniza o departamento selecionado contra a lista acessível atual
   React.useEffect(() => {
-    if (isNewDocOpen && departments && departments.length > 0 && !selectedDeptId) {
+    if (!isNewDocOpen || !departments) return;
+    const validDept = departments.find((d) => d.id === selectedDeptId);
+    if (!validDept) {
       const first = departments[0];
-      setSelectedDeptId(first.id);
-      setSelectedDeptSlug(first.slug);
+      setSelectedDeptId(first?.id ?? '');
+      setSelectedDeptSlug(first?.slug ?? '');
+      setCategoryId('');
+    } else if (validDept.slug !== selectedDeptSlug) {
+      setSelectedDeptSlug(validDept.slug);
     }
-  }, [isNewDocOpen, departments, selectedDeptId]);
+  }, [isNewDocOpen, departments, selectedDeptId, selectedDeptSlug]);
 
   // Reseta estado ao abrir e adiciona fechamento por Escape
   React.useEffect(() => {

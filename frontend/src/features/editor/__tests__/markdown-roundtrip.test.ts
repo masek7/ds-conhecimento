@@ -8,6 +8,7 @@ import {
   renderMarkdownToHtml,
 } from '../config/markdown-engine';
 import { sanitizeDocumentHtml } from '@/features/documents/utils/sanitize-html';
+import { SLASH_COMMANDS, filterSlashCommands } from '../components/slash-command-menu';
 import { ALL_MARKDOWN_FIXTURES } from './fixtures';
 
 describe('Motor Tiptap 3 + @tiptap/markdown — Customizações Obrigatórias e Round-Trip', () => {
@@ -118,6 +119,29 @@ SELECT 1;
       expect(sanitized).toContain('<ol start="7">');
       expect(sanitized).toContain('<ol start="9">');
       expect(sanitized).toContain('<ol start="10">');
+    });
+
+    it('deve preservar barras invertidas e entidades &amp; dentro de blocos de código cercados durante round-trip', () => {
+      const codeMd = [
+        '```bash',
+        'curl -X POST \\',
+        '  "https://api.corp/xml?a=1&amp;b=2"',
+        '```',
+      ].join('\n');
+
+      const result = runMarkdownRoundTrip(codeMd);
+      expect(result.md1).toContain('curl -X POST \\\n');
+      expect(result.md1).toContain('&amp;');
+    });
+
+    it('deve filtrar comandos do menu Slash (/) ignorando acentos e caixa', () => {
+      expect(SLASH_COMMANDS.length).toBeGreaterThanOrEqual(10);
+      expect(filterSlashCommands('titulo').map((c) => c.id)).toEqual(
+        expect.arrayContaining(['heading-1', 'heading-2', 'heading-3'])
+      );
+      expect(filterSlashCommands('TABELA').map((c) => c.id)).toContain('table');
+      expect(filterSlashCommands('img').map((c) => c.id)).toContain('image');
+      expect(filterSlashCommands('citacao').map((c) => c.id)).toContain('blockquote');
     });
   });
 });

@@ -19,122 +19,68 @@ import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { fetchSwitchableUsersApi } from '@/features/auth/api/auth-api';
 import { useNavigationTreeQuery } from '@/features/navigation/api/navigation-api';
 import { CascadeTree } from '@/features/navigation/components/cascade-tree';
-import type { SwitchableUserBrief } from '@/features/auth/types/auth.types';
+import { useToast } from '@/components/ui/toast';
+import { getApiErrorMessage } from '@/lib/api-client';
+import type { AuthUser, SwitchableUserBrief } from '@/features/auth/types/auth.types';
+import type { HealthStatusResponse } from '@/features/shell/api/health-api';
 import { cn } from '@/lib/utils';
 
-export function Sidebar() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const {
-    isSidebarCollapsed,
-    isMobileDrawerOpen,
-    setMobileDrawerOpen,
-    openSpotlight,
-    openNewDoc,
-  } = useShell();
+interface SidebarInnerProps {
+  variant: 'desktop' | 'mobile';
+  userMenuContainerRef: React.RefObject<HTMLDivElement | null>;
+  user: AuthUser | null;
+  initials: string;
+  primaryRoleLabel: string;
+  departmentRolesSummary: Array<{ department: string; roles: string[] }>;
+  isAdmin: boolean;
+  canCreateDocument: boolean;
+  isRoleSimulationAllowed: boolean;
+  isUserMenuOpen: boolean;
+  setIsUserMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  switchableUsers: SwitchableUserBrief[];
+  isSwitchingRole: boolean;
+  handleSwitchUser: (username: string) => Promise<void>;
+  handleLogout: () => Promise<void>;
+  openSpotlight: () => void;
+  openNewDoc: () => void;
+  setMobileDrawerOpen: (open: boolean) => void;
+  isCatalogRoot: boolean;
+  isGovernance: boolean;
+  totalDocumentsCount: number;
+  health?: HealthStatusResponse;
+  isHealthLoading: boolean;
+  isHealthError: boolean;
+}
 
-  const { user, logout, switchUser } = useAuth();
-  const {
-    isAdmin,
-    canCreateDocument,
-    primaryRoleLabel,
-    initials,
-    departmentRolesSummary,
-  } = usePermissions();
+function SidebarInner({
+  variant,
+  userMenuContainerRef,
+  user,
+  initials,
+  primaryRoleLabel,
+  departmentRolesSummary,
+  isAdmin,
+  canCreateDocument,
+  isRoleSimulationAllowed,
+  isUserMenuOpen,
+  setIsUserMenuOpen,
+  switchableUsers,
+  isSwitchingRole,
+  handleSwitchUser,
+  handleLogout,
+  openSpotlight,
+  openNewDoc,
+  setMobileDrawerOpen,
+  isCatalogRoot,
+  isGovernance,
+  totalDocumentsCount,
+  health,
+  isHealthLoading,
+  isHealthError,
+}: SidebarInnerProps) {
+  const cascadeIdPrefix = variant === 'mobile' ? 'mobile-' : '';
 
-  const [isUserMenuOpen, setIsUserMenuOpen] = React.useState(false);
-  const [switchableUsers, setSwitchableUsers] = React.useState<SwitchableUserBrief[]>([]);
-  const [isSwitchingRole, setIsSwitchingRole] = React.useState(false);
-  const userMenuContainerRef = React.useRef<HTMLDivElement | null>(null);
-
-  // Consulta real da árvore de navegação filtrada por RBAC (deduplicada pelo TanStack Query)
-  const { data: navTree } = useNavigationTreeQuery();
-
-  // Contagem total de documentos disponíveis
-  const totalDocumentsCount = React.useMemo(() => {
-    if (!Array.isArray(navTree)) return 0;
-    return navTree.reduce((acc, d) => acc + (d.document_count ?? 0), 0);
-  }, [navTree]);
-
-  // Permite desabilitar o simulador em produção estrita via VITE_DISABLE_ROLE_SIMULATION=true
-  const isRoleSimulationAllowed =
-    isAdmin && import.meta.env.VITE_DISABLE_ROLE_SIMULATION !== 'true';
-
-  const { data: health, isLoading: isHealthLoading, isError: isHealthError } =
-    useSystemHealthQuery();
-
-  // Fecha automaticamente o drawer mobile e o menu de usuário ao navegar entre rotas
-  React.useEffect(() => {
-    setMobileDrawerOpen(false);
-    setIsUserMenuOpen(false);
-  }, [location.pathname, setMobileDrawerOpen]);
-
-  // Fecha o drawer mobile ou o menu de sessão ao pressionar Escape
-  React.useEffect(() => {
-    if (!isMobileDrawerOpen && !isUserMenuOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (isUserMenuOpen) {
-          setIsUserMenuOpen(false);
-        } else if (isMobileDrawerOpen) {
-          setMobileDrawerOpen(false);
-        }
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isMobileDrawerOpen, isUserMenuOpen, setMobileDrawerOpen]);
-
-  // Fecha o popover de sessão ao clicar fora
-  React.useEffect(() => {
-    if (!isUserMenuOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        userMenuContainerRef.current &&
-        !userMenuContainerRef.current.contains(event.target as Node)
-      ) {
-        setIsUserMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
-  }, [isUserMenuOpen]);
-
-  // Carrega a lista de usuários para simulação de papel quando um Administrador abre o menu
-  React.useEffect(() => {
-    if (!isUserMenuOpen || !isRoleSimulationAllowed) return;
-    let active = true;
-    fetchSwitchableUsersApi()
-      .then((users) => {
-        if (active) setSwitchableUsers(users);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [isUserMenuOpen, isRoleSimulationAllowed]);
-
-  const handleLogout = async () => {
-    setIsUserMenuOpen(false);
-    await logout();
-    navigate('/login', { replace: true });
-  };
-
-  const handleSwitchUser = async (targetUsername: string) => {
-    if (isSwitchingRole) return;
-    setIsSwitchingRole(true);
-    try {
-      await switchUser(targetUsername);
-      setIsUserMenuOpen(false);
-    } finally {
-      setIsSwitchingRole(false);
-    }
-  };
-
-  const isCatalogRoot = location.pathname === '/';
-  const isGovernance = location.pathname.startsWith('/governance');
-
-  const sidebarContent = (
+  return (
     <div className="flex h-full w-[260px] flex-col bg-surface-secondary text-ink select-none">
       {/* 1. Cabeçalho Institucional da Marca DS Conhecimento */}
       <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border-default bg-surface-secondary px-4">
@@ -176,7 +122,7 @@ export function Sidebar() {
           aria-expanded={isUserMenuOpen}
           aria-haspopup="menu"
           aria-label="Menu de sessão do usuário"
-          data-testid="sidebar-session-slot"
+          data-testid={variant === 'desktop' ? 'sidebar-session-slot' : 'mobile-sidebar-session-slot'}
           className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-tertiary"
         >
           <div className="flex min-w-0 items-center gap-2.5">
@@ -265,7 +211,7 @@ export function Sidebar() {
                     >
                       <span className="truncate">{candidate.display_name}</span>
                       {candidate.username === user.username ? (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                        <Check className="h-3.5 w-3.5 shrink-0 text-success" />
                       ) : null}
                     </button>
                   ))}
@@ -290,20 +236,16 @@ export function Sidebar() {
 
       {/* 3. Ações Rápidas: Busca Spotlight (Ctrl+K) e Novo Procedimento */}
       <div className="flex flex-col gap-2 px-3 pt-2.5 pb-1.5">
-        <div
+        <button
+          type="button"
           onClick={openSpotlight}
-          className="relative w-full cursor-pointer group"
+          aria-label="Buscar manuais (Ctrl+K)"
           title="Atalho: Ctrl+K ou clique para buscar"
+          className="group relative flex h-7 w-full items-center rounded-[5px] border border-border-default bg-surface pr-2 pl-7 text-left text-xs text-ink-muted transition-colors hover:border-brand focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
         >
           <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted group-hover:text-brand" />
-          <input
-            type="text"
-            readOnly
-            aria-label="Buscar manuais (Ctrl+K)"
-            placeholder="Buscar manuais... (Ctrl+K)"
-            className="h-7 w-full cursor-pointer rounded-[5px] border border-border-default bg-surface pr-2 pl-7 text-xs text-ink placeholder:text-ink-muted group-hover:border-brand focus:border-brand focus:outline-none"
-          />
-        </div>
+          <span className="truncate">Buscar manuais... (Ctrl+K)</span>
+        </button>
 
         {canCreateDocument ? (
           <button
@@ -366,7 +308,7 @@ export function Sidebar() {
         </div>
 
         {/* Seção Departamentos & Sistemas Real da API */}
-        <CascadeTree />
+        <CascadeTree idPrefix={cascadeIdPrefix} />
       </div>
 
       {/* 5. Rodapé Institucional & Status de Conectividade com o FastAPI */}
@@ -409,6 +351,151 @@ export function Sidebar() {
       </div>
     </div>
   );
+}
+
+export function Sidebar() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const {
+    isSidebarCollapsed,
+    isMobileDrawerOpen,
+    setMobileDrawerOpen,
+    openSpotlight,
+    openNewDoc,
+  } = useShell();
+
+  const { user, logout, switchUser } = useAuth();
+  const {
+    isAdmin,
+    canCreateDocument,
+    primaryRoleLabel,
+    initials,
+    departmentRolesSummary,
+  } = usePermissions();
+
+  const [isUserMenuOpen, setIsUserMenuOpen] = React.useState(false);
+  const [switchableUsers, setSwitchableUsers] = React.useState<SwitchableUserBrief[]>([]);
+  const [isSwitchingRole, setIsSwitchingRole] = React.useState(false);
+  const desktopUserMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const mobileUserMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Consulta real da árvore de navegação filtrada por RBAC (deduplicada pelo TanStack Query)
+  const { data: navTree } = useNavigationTreeQuery();
+
+  // Contagem total de documentos disponíveis
+  const totalDocumentsCount = React.useMemo(() => {
+    if (!Array.isArray(navTree)) return 0;
+    return navTree.reduce((acc, d) => acc + (d.document_count ?? 0), 0);
+  }, [navTree]);
+
+  // Permite desabilitar o simulador em produção estrita via VITE_DISABLE_ROLE_SIMULATION=true
+  const isRoleSimulationAllowed =
+    isAdmin && import.meta.env.VITE_DISABLE_ROLE_SIMULATION !== 'true';
+
+  const { data: health, isLoading: isHealthLoading, isError: isHealthError } =
+    useSystemHealthQuery();
+
+  // Fecha automaticamente o drawer mobile e o menu de usuário ao navegar entre rotas
+  React.useEffect(() => {
+    setMobileDrawerOpen(false);
+    setIsUserMenuOpen(false);
+  }, [location.pathname, setMobileDrawerOpen]);
+
+  // Fecha o drawer mobile ou o menu de sessão ao pressionar Escape
+  React.useEffect(() => {
+    if (!isMobileDrawerOpen && !isUserMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (isUserMenuOpen) {
+          setIsUserMenuOpen(false);
+        } else if (isMobileDrawerOpen) {
+          setMobileDrawerOpen(false);
+        }
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileDrawerOpen, isUserMenuOpen, setMobileDrawerOpen]);
+
+  // Fecha o popover de sessão ao clicar fora (considerando refs independentes de desktop e mobile)
+  React.useEffect(() => {
+    if (!isUserMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      const inDesktop = desktopUserMenuRef.current?.contains(target) ?? false;
+      const inMobile = mobileUserMenuRef.current?.contains(target) ?? false;
+      if (!inDesktop && !inMobile) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [isUserMenuOpen]);
+
+  // Carrega a lista de usuários para simulação de papel quando um Administrador abre o menu
+  React.useEffect(() => {
+    if (!isUserMenuOpen || !isRoleSimulationAllowed) return;
+    let active = true;
+    fetchSwitchableUsersApi()
+      .then((users) => {
+        if (active) setSwitchableUsers(users);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isUserMenuOpen, isRoleSimulationAllowed]);
+
+  const handleLogout = async () => {
+    setIsUserMenuOpen(false);
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
+  const handleSwitchUser = async (targetUsername: string) => {
+    if (isSwitchingRole) return;
+    setIsSwitchingRole(true);
+    try {
+      await switchUser(targetUsername);
+      setIsUserMenuOpen(false);
+    } catch (err) {
+      toast.error(
+        'Falha ao alternar perfil',
+        getApiErrorMessage(err, 'Falha ao alternar perfil.')
+      );
+    } finally {
+      setIsSwitchingRole(false);
+    }
+  };
+
+  const isCatalogRoot = location.pathname === '/';
+  const isGovernance = location.pathname.startsWith('/governance');
+
+  const sharedInnerProps = {
+    user,
+    initials,
+    primaryRoleLabel,
+    departmentRolesSummary,
+    isAdmin,
+    canCreateDocument,
+    isRoleSimulationAllowed,
+    isUserMenuOpen,
+    setIsUserMenuOpen,
+    switchableUsers,
+    isSwitchingRole,
+    handleSwitchUser,
+    handleLogout,
+    openSpotlight,
+    openNewDoc,
+    setMobileDrawerOpen,
+    isCatalogRoot,
+    isGovernance,
+    totalDocumentsCount,
+    health,
+    isHealthLoading,
+    isHealthError,
+  };
 
   return (
     <>
@@ -420,7 +507,11 @@ export function Sidebar() {
           isSidebarCollapsed ? 'lg:w-0 lg:overflow-hidden lg:border-r-0' : 'lg:w-[260px]'
         )}
       >
-        {sidebarContent}
+        <SidebarInner
+          {...sharedInnerProps}
+          variant="desktop"
+          userMenuContainerRef={desktopUserMenuRef}
+        />
       </aside>
 
       {/* Drawer Mobile / Tablet (< 1024px) */}
@@ -437,7 +528,11 @@ export function Sidebar() {
             onClick={() => setMobileDrawerOpen(false)}
           />
           <aside className="relative z-10 flex h-full w-[260px] shrink-0 border-r border-border-default bg-surface-secondary shadow-xl">
-            {sidebarContent}
+            <SidebarInner
+              {...sharedInnerProps}
+              variant="mobile"
+              userMenuContainerRef={mobileUserMenuRef}
+            />
           </aside>
         </div>
       ) : null}

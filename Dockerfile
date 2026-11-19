@@ -44,14 +44,16 @@ RUN pip install --no-cache-dir uv && \
     uv pip install --system --no-cache -r requirements.txt && \
     rm requirements.txt
 
-# Copia backend e bundle compilado da SPA React (resolvido em /app/frontend/dist por backend/app/main.py)
+# Copia backend, entrypoint e bundle compilado da SPA React (resolvido em /app/frontend/dist por backend/app/main.py)
 COPY backend/app /app/backend/app
 COPY backend/alembic.ini /app/backend/alembic.ini
 COPY backend/alembic /app/backend/alembic
+COPY backend/docker-entrypoint.sh /app/docker-entrypoint.sh
 COPY --from=frontend-builder /build/frontend/dist /app/frontend/dist
 
 # Cria diretórios persistentes e usuário não-root por segurança corporativa
-RUN mkdir -p /app/data/storage/temp \
+RUN chmod +x /app/docker-entrypoint.sh && \
+    mkdir -p /app/data/storage/temp \
              /app/data/storage/originals \
              /app/data/storage/media && \
     useradd -u 1001 -m -s /bin/bash appuser && \
@@ -66,4 +68,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/api/health || exit 1
 
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["/app/docker-entrypoint.sh"]
